@@ -314,6 +314,7 @@ int omac_vprocess(omac_state *omac, const unsigned char *in,  unsigned long inle
 
 /* some handy macros */
 #define ltc_mp_init(a)                   ltc_mp.init(a)
+#define ltc_mp_init_size(a, b)           ltc_mp.init_size(a, b)
 #define ltc_mp_clear(a)                  ltc_mp.deinit(a)
 #define ltc_mp_init_copy(a, b)           ltc_mp.init_copy(a, b)
 
