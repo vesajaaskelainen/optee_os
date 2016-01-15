@@ -656,7 +656,7 @@ int ec448_keypair_internal(prng_state *prng, int wprng, unsigned char *pk, unsig
 
    if ((err = prng_is_valid(wprng)) != CRYPT_OK) return err;
 
-   if (prng_descriptor[wprng].read(sk, 57, prng) != 57) {
+   if (prng_descriptor[wprng]->read(sk, 57, prng) != 57) {
       return CRYPT_ERROR_READPRNG;
    }
 

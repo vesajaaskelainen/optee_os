@@ -27,7 +27,7 @@ int x448_make_key(prng_state *prng, int wprng, curve448_key *key)
       return err;
    }
 
-   if (prng_descriptor[wprng].read(key->priv, 56uL, prng) != 56uL) {
+   if (prng_descriptor[wprng]->read(key->priv, 56uL, prng) != 56uL) {
       return CRYPT_ERROR_READPRNG;
    }
 
