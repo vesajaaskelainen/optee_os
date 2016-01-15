@@ -163,7 +163,7 @@ static LTC_INLINE int s_rsa_key_valid_sign(ltc_rsa_op_checked *check)
    if (params->padding == LTC_PKCS_1_V1_5) {
       /* not all hashes have OIDs... so sad */
       if (check->hash_alg == -1
-            || hash_descriptor[check->hash_alg].OIDlen == 0) {
+            || hash_descriptor[check->hash_alg]->OIDlen == 0) {
          return CRYPT_INVALID_ARG;
       }
    }

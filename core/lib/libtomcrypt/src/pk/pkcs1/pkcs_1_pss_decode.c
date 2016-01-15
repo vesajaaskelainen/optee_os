@@ -43,7 +43,7 @@ int ltc_pkcs_1_pss_decode_mgf1(const unsigned char *msghash, unsigned long  msgh
       return err;
    }
 
-   hLen        = hash_descriptor[op_checked.hash_alg].hashsize;
+   hLen        = hash_descriptor[op_checked.hash_alg]->hashsize;
    saltlen     = params->params.saltlen;
    modulus_bitlen--;
    modulus_len = (modulus_bitlen>>3) + (modulus_bitlen & 7 ? 1 : 0);
@@ -123,20 +123,20 @@ int ltc_pkcs_1_pss_decode_mgf1(const unsigned char *msghash, unsigned long  msgh
    }
 
    /* M = (eight) 0x00 || msghash || salt, mask = H(M) */
-   if ((err = hash_descriptor[op_checked.hash_alg].init(&md)) != CRYPT_OK) {
+   if ((err = hash_descriptor[op_checked.hash_alg]->init(&md)) != CRYPT_OK) {
       goto LBL_ERR;
    }
    zeromem(mask, 8);
-   if ((err = hash_descriptor[op_checked.hash_alg].process(&md, mask, 8)) != CRYPT_OK) {
+   if ((err = hash_descriptor[op_checked.hash_alg]->process(&md, mask, 8)) != CRYPT_OK) {
       goto LBL_ERR;
    }
-   if ((err = hash_descriptor[op_checked.hash_alg].process(&md, msghash, msghashlen)) != CRYPT_OK) {
+   if ((err = hash_descriptor[op_checked.hash_alg]->process(&md, msghash, msghashlen)) != CRYPT_OK) {
       goto LBL_ERR;
    }
-   if ((err = hash_descriptor[op_checked.hash_alg].process(&md, DB+x, saltlen)) != CRYPT_OK) {
+   if ((err = hash_descriptor[op_checked.hash_alg]->process(&md, DB+x, saltlen)) != CRYPT_OK) {
       goto LBL_ERR;
    }
-   if ((err = hash_descriptor[op_checked.hash_alg].done(&md, mask)) != CRYPT_OK) {
+   if ((err = hash_descriptor[op_checked.hash_alg]->done(&md, mask)) != CRYPT_OK) {
       goto LBL_ERR;
    }
 

@@ -24,18 +24,18 @@ int register_hash(const struct ltc_hash_descriptor *hash)
    /* is it already registered? */
    LTC_MUTEX_LOCK(&ltc_hash_mutex);
    for (x = 0; x < TAB_SIZE; x++) {
-       if (XMEMCMP(&hash_descriptor[x], hash, sizeof(struct ltc_hash_descriptor)) == 0) {
+       if (hash_descriptor[x] == hash) {
           LTC_MUTEX_UNLOCK(&ltc_hash_mutex);
           return x;
        }
-       if (hash_descriptor[x].name == NULL && blank == -1) {
+       if (hash_descriptor[x] == NULL && blank == -1) {
           blank = x;
        }
    }
 
    /* fill in blank spot */
    if (blank != -1) {
-       XMEMCPY(&hash_descriptor[blank], hash, sizeof(struct ltc_hash_descriptor));
+       hash_descriptor[blank] = hash;
    }
 
    /* no spot */

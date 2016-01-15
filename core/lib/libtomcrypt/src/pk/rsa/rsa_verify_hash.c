@@ -130,8 +130,8 @@ int rsa_verify_hash_v2(const unsigned char   *sig,    unsigned long siglen,
 
       /* test OID */
       if ((reallen == outlen) &&
-          (digestinfo[0].size == hash_descriptor[op_checked.hash_alg].OIDlen) &&
-        (XMEMCMP(digestinfo[0].data, hash_descriptor[op_checked.hash_alg].OID, sizeof(unsigned long) * hash_descriptor[op_checked.hash_alg].OIDlen) == 0) &&
+          (digestinfo[0].size == hash_descriptor[op_checked.hash_alg]->OIDlen) &&
+        (XMEMCMP(digestinfo[0].data, hash_descriptor[op_checked.hash_alg]->OID, sizeof(unsigned long) * hash_descriptor[op_checked.hash_alg]->OIDlen) == 0) &&
           (siginfo[1].size == hashlen) &&
         (XMEMCMP(siginfo[1].data, hash, hashlen) == 0)) {
          *stat = 1;
