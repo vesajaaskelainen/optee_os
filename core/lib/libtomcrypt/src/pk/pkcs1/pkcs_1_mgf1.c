@@ -40,16 +40,16 @@ int ltc_pkcs_1_mgf1(int                  hash_idx,
    }
 
 #ifdef LTC_SHA3
-   if (hash_descriptor[hash_idx].ID == shake128_desc.ID
-         || hash_descriptor[hash_idx].ID == shake256_desc.ID) {
+   if (hash_descriptor[hash_idx]->ID == shake128_desc.ID
+         || hash_descriptor[hash_idx]->ID == shake256_desc.ID) {
       /* The output hashsize is double the announced SHAKE bitsize
        * and given in octets, so only multiply by 4 to arrive at 128 resp. 256. */
-      return sha3_shake_memory(hash_descriptor[hash_idx].hashsize * 4, seed, seedlen, mask, &masklen);
+      return sha3_shake_memory(hash_descriptor[hash_idx]->hashsize * 4, seed, seedlen, mask, &masklen);
    }
 #endif
 
    /* get hash output size */
-   hLen = hash_descriptor[hash_idx].hashsize;
+   hLen = hash_descriptor[hash_idx]->hashsize;
 
    /* allocate memory */
    md  = XMALLOC(sizeof(hash_state));
@@ -73,16 +73,16 @@ int ltc_pkcs_1_mgf1(int                  hash_idx,
        ++counter;
 
        /* get hash of seed || counter */
-       if ((err = hash_descriptor[hash_idx].init(md)) != CRYPT_OK) {
+       if ((err = hash_descriptor[hash_idx]->init(md)) != CRYPT_OK) {
           goto LBL_ERR;
        }
-       if ((err = hash_descriptor[hash_idx].process(md, seed, seedlen)) != CRYPT_OK) {
+       if ((err = hash_descriptor[hash_idx]->process(md, seed, seedlen)) != CRYPT_OK) {
           goto LBL_ERR;
        }
-       if ((err = hash_descriptor[hash_idx].process(md, buf, 4)) != CRYPT_OK) {
+       if ((err = hash_descriptor[hash_idx]->process(md, buf, 4)) != CRYPT_OK) {
           goto LBL_ERR;
        }
-       if ((err = hash_descriptor[hash_idx].done(md, buf)) != CRYPT_OK) {
+       if ((err = hash_descriptor[hash_idx]->done(md, buf)) != CRYPT_OK) {
           goto LBL_ERR;
        }
 

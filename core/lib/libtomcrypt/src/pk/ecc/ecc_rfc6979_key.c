@@ -40,7 +40,7 @@ int ecc_rfc6979_key(const ecc_key *priv, const unsigned char *in, unsigned long 
       return err;
    }
 
-   hashsize = hash_descriptor[hash].hashsize;
+   hashsize = hash_descriptor[hash]->hashsize;
 
    if ((err = ltc_mp_init_multi(&r, &d, NULL)) != CRYPT_OK) {
       return err;

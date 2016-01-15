@@ -640,7 +640,7 @@ int hmac_test(void)
             return err;
         }
 
-        if(ltc_compare_testvector(digest, outlen, cases[i].digest, (size_t)hash_descriptor[hash].hashsize, cases[i].num, i)) {
+        if(ltc_compare_testvector(digest, outlen, cases[i].digest, (size_t)hash_descriptor[hash]->hashsize, cases[i].num, i)) {
             failed++;
         }
     }

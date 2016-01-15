@@ -36,7 +36,7 @@ int ltc_pkcs_1_oaep_encode(const unsigned char   *msg,    unsigned long msglen,
       return err;
    }
 
-   hLen        = hash_descriptor[op_checked.hash_alg].hashsize;
+   hLen        = hash_descriptor[op_checked.hash_alg]->hashsize;
    modulus_len = (modulus_bitlen >> 3) + (modulus_bitlen & 7 ? 1 : 0);
 
    /* test message size */
