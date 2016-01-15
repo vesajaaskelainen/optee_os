@@ -24,18 +24,18 @@ int register_prng(const struct ltc_prng_descriptor *prng)
    /* is it already registered? */
    LTC_MUTEX_LOCK(&ltc_prng_mutex);
    for (x = 0; x < TAB_SIZE; x++) {
-       if (XMEMCMP(&prng_descriptor[x], prng, sizeof(struct ltc_prng_descriptor)) == 0) {
+       if (prng_descriptor[x] == prng) {
           LTC_MUTEX_UNLOCK(&ltc_prng_mutex);
           return x;
        }
-       if (prng_descriptor[x].name == NULL && blank == -1) {
+       if (prng_descriptor[x] == NULL && blank == -1) {
           blank = x;
        }
    }
 
    /* find a blank spot */
    if (blank != -1) {
-       XMEMCPY(&prng_descriptor[blank], prng, sizeof(struct ltc_prng_descriptor));
+       prng_descriptor[blank] = prng;
    }
 
    /* no spot */

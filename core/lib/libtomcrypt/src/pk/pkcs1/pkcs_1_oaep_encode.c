@@ -91,7 +91,7 @@ int ltc_pkcs_1_oaep_encode(const unsigned char   *msg,    unsigned long msglen,
    }
 
    /* now choose a random seed */
-   if (prng_descriptor[op_checked.params->wprng].read(seed, hLen, op_checked.params->prng) != hLen) {
+   if (prng_descriptor[op_checked.params->wprng]->read(seed, hLen, op_checked.params->prng) != hLen) {
       err = CRYPT_ERROR_READPRNG;
       goto LBL_ERR;
    }
