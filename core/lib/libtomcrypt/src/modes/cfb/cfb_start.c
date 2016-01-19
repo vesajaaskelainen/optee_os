@@ -37,16 +37,16 @@ int cfb_start_ex(int cipher, const unsigned char *IV, const unsigned char *key,
 
    switch (width) {
       case 0:
-         width = cipher_descriptor[cipher].block_length * 8;
+         width = cipher_descriptor[cipher]->block_length * 8;
          break;
       case 1:
       case 8:
-         LTC_ARGCHK(cipher_descriptor[cipher].block_length == 8
-                    || cipher_descriptor[cipher].block_length == 16);
+         LTC_ARGCHK(cipher_descriptor[cipher]->block_length == 8
+                    || cipher_descriptor[cipher]->block_length == 16);
          break;
       case 64:
       case 128:
-         LTC_ARGCHK(width == cipher_descriptor[cipher].block_length * 8);
+         LTC_ARGCHK(width == cipher_descriptor[cipher]->block_length * 8);
          break;
       default:
          return CRYPT_INVALID_ARG;

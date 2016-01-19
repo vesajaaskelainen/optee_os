@@ -40,14 +40,14 @@ int f8_start(                int  cipher, const unsigned char *IV,
    }
 
 #ifdef LTC_FAST
-   if (cipher_descriptor[cipher].block_length % sizeof(LTC_FAST_TYPE)) {
+   if (cipher_descriptor[cipher]->block_length % sizeof(LTC_FAST_TYPE)) {
       return CRYPT_INVALID_ARG;
    }
 #endif
 
    /* copy details */
    f8->blockcnt = 0;
-   f8->padlen   = cipher_descriptor[cipher].block_length;
+   f8->padlen   = cipher_descriptor[cipher]->block_length;
 
    /* now get key ^ salt_key [extend salt_ket with 0x55 as required to match length] */
    zeromem(tkey, sizeof(tkey));

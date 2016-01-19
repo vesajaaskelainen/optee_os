@@ -27,7 +27,7 @@ int f9_process(f9_state *f9, const unsigned char *in, unsigned long inlen)
       return err;
    }
 
-   if ((f9->blocksize > cipher_descriptor[f9->cipher].block_length) || (f9->blocksize < 0) ||
+   if ((f9->blocksize > cipher_descriptor[f9->cipher]->block_length) || (f9->blocksize < 0) ||
        (f9->buflen > f9->blocksize) || (f9->buflen < 0)) {
       return CRYPT_INVALID_ARG;
    }

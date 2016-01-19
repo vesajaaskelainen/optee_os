@@ -37,7 +37,7 @@ int ofb_start(int cipher, const unsigned char *IV, const unsigned char *key,
    if ((err = ecb_start(cipher, key, keylen, num_rounds, &ofb->ecb)) != CRYPT_OK) {
       return err;
    }
-   ofb->padlen = cipher_descriptor[cipher].block_length;
+   ofb->padlen = cipher_descriptor[cipher]->block_length;
 
    /* copy details */
    for (x = 0; x < ofb->ecb.blocklen; x++) {

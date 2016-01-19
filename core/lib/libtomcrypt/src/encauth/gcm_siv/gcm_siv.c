@@ -162,7 +162,7 @@ int gcm_siv_memory(                int  cipher,
    LTC_ARGCHK(taglen != NULL);
 
    if ((err = cipher_is_valid(cipher)) != CRYPT_OK)  return err;
-   if (cipher_descriptor[cipher].block_length != 16) return CRYPT_INVALID_CIPHER;
+   if (cipher_descriptor[cipher]->block_length != 16) return CRYPT_INVALID_CIPHER;
    if (keylen != 16 && keylen != 32)                 return CRYPT_INVALID_KEYSIZE;
    if (noncelen != 12)                               return CRYPT_INVALID_ARG;
    if (*taglen < 16) {

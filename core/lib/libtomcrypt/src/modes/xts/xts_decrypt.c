@@ -83,10 +83,10 @@ int xts_decrypt(const unsigned char *ct, unsigned long ptlen, unsigned char *pt,
       lim = m - 1;
    }
 
-   if (cipher_descriptor[xts->cipher].accel_xts_decrypt && lim > 0) {
+   if (cipher_descriptor[xts->cipher]->accel_xts_decrypt && lim > 0) {
 
       /* use accelerated decryption for whole blocks */
-      if ((err = cipher_descriptor[xts->cipher].accel_xts_decrypt(ct, pt, lim, tweak, &xts->key1.key, &xts->key2.key)) !=
+      if ((err = cipher_descriptor[xts->cipher]->accel_xts_decrypt(ct, pt, lim, tweak, &xts->key1.key, &xts->key2.key)) !=
                  CRYPT_OK) {
          return err;
       }

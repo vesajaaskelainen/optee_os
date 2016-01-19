@@ -39,13 +39,13 @@ int ctr_start(               int   cipher,
    }
 
    /* ctrlen == counter width */
-   ctr->ctrlen   = (ctr_mode & 255) ? (ctr_mode & 255) : cipher_descriptor[cipher].block_length;
-   if (ctr->ctrlen > cipher_descriptor[cipher].block_length) {
+   ctr->ctrlen   = (ctr_mode & 255) ? (ctr_mode & 255) : cipher_descriptor[cipher]->block_length;
+   if (ctr->ctrlen > cipher_descriptor[cipher]->block_length) {
       return CRYPT_INVALID_ARG;
    }
 
    if ((ctr_mode & 0x1000) == CTR_COUNTER_BIG_ENDIAN) {
-      ctr->ctrlen = cipher_descriptor[cipher].block_length - ctr->ctrlen;
+      ctr->ctrlen = cipher_descriptor[cipher]->block_length - ctr->ctrlen;
    }
 
    /* setup cipher */

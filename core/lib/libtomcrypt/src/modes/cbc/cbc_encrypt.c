@@ -44,8 +44,8 @@ int cbc_encrypt(const unsigned char *pt, unsigned char *ct, unsigned long len, s
    }
 #endif
 
-   if (cipher_descriptor[cbc->ecb.cipher].accel_cbc_encrypt != NULL) {
-      return cipher_descriptor[cbc->ecb.cipher].accel_cbc_encrypt(pt, ct, len / cbc->ecb.blocklen, cbc->IV, &cbc->ecb.key);
+   if (cipher_descriptor[cbc->ecb.cipher]->accel_cbc_encrypt != NULL) {
+      return cipher_descriptor[cbc->ecb.cipher]->accel_cbc_encrypt(pt, ct, len / cbc->ecb.blocklen, cbc->IV, &cbc->ecb.key);
    }
    while (len) {
       /* xor IV against plaintext */

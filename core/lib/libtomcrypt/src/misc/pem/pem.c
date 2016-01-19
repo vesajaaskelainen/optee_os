@@ -203,7 +203,7 @@ int pem_decrypt(unsigned char *data, unsigned long *datalen,
    switch (info->mode) {
       case cm_cbc:
 #ifdef LTC_CBC_MODE
-         LTC_ARGCHK(ivlen == (unsigned long)cipher_descriptor[cipher].block_length);
+         LTC_ARGCHK(ivlen == (unsigned long)cipher_descriptor[cipher]->block_length);
 
          if ((err = cbc_start(cipher, iv, key, keylen, 0, &s.ctx.cbc)) != CRYPT_OK) {
             goto error_out;
