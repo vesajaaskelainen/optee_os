@@ -53,7 +53,7 @@ int eax_decrypt_verify_memory(int cipher,
       return err;
    }
    /* NOTE: zero-length tag is legal (it just provides no authenticity) */
-   if (taglen > (unsigned long)cipher_descriptor[cipher].block_length) {
+   if (taglen > (unsigned long)cipher_descriptor[cipher]->block_length) {
       return CRYPT_INVALID_ARG;
    }
 

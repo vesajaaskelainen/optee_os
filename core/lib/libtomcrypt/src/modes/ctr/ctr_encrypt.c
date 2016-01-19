@@ -101,7 +101,7 @@ int ctr_encrypt(const unsigned char *pt, unsigned char *ct, unsigned long len, s
 #endif
 
    /* handle acceleration only if pad is empty, accelerator is present and length is >= a block size */
-   if ((cipher_descriptor[ctr->ecb.cipher].accel_ctr_encrypt != NULL) && (len >= (unsigned long)ctr->ecb.blocklen)) {
+   if ((cipher_descriptor[ctr->ecb.cipher]->accel_ctr_encrypt != NULL) && (len >= (unsigned long)ctr->ecb.blocklen)) {
      if (ctr->padlen < ctr->ecb.blocklen) {
        fr = ctr->ecb.blocklen - ctr->padlen;
        if ((err = s_ctr_encrypt(pt, ct, fr, ctr)) != CRYPT_OK) {
@@ -113,7 +113,7 @@ int ctr_encrypt(const unsigned char *pt, unsigned char *ct, unsigned long len, s
      }
 
      if (len >= (unsigned long)ctr->ecb.blocklen) {
-       if ((err = cipher_descriptor[ctr->ecb.cipher].accel_ctr_encrypt(pt, ct, len/ctr->ecb.blocklen, ctr->ctr, ctr->mode, &ctr->ecb.key)) != CRYPT_OK) {
+       if ((err = cipher_descriptor[ctr->ecb.cipher]->accel_ctr_encrypt(pt, ct, len/ctr->ecb.blocklen, ctr->ctr, ctr->mode, &ctr->ecb.key)) != CRYPT_OK) {
           return err;
        }
        pt += (len / ctr->ecb.blocklen) * ctr->ecb.blocklen;

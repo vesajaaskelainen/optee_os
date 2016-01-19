@@ -50,7 +50,7 @@ int pbes_decrypt(const pbes_arg  *arg, unsigned char *dec_data, unsigned long *d
       iv = arg->iv->data;
    } else {
       /* PBES1 derives key and IV in one go, the IV follows the key in k; blocklen is 0 for PBES2, which has no IV to derive from */
-      if (arg->type.blocklen != (unsigned long)cipher_descriptor[cid].block_length) return CRYPT_INVALID_PACKET;
+      if (arg->type.blocklen != (unsigned long)cipher_descriptor[cid]->block_length) return CRYPT_INVALID_PACKET;
       iv = k + klen;
       klen += arg->type.blocklen;
    }
@@ -64,7 +64,7 @@ int pbes_decrypt(const pbes_arg  *arg, unsigned char *dec_data, unsigned long *d
    dlen = arg->enc_data->size;
    if ((err = padding_depad(dec_data, &dlen, LTC_PAD_PKCS7)) != CRYPT_OK) goto LBL_ERROR;
    diff = (long)arg->enc_data->size - (long)dlen;
-   if ((diff <= 0) || (diff > cipher_descriptor[cid].block_length)) {
+   if ((diff <= 0) || (diff > cipher_descriptor[cid]->block_length)) {
       err = CRYPT_PK_INVALID_PADDING;
       goto LBL_ERROR;
    }

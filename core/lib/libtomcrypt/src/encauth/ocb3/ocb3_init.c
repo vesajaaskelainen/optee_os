@@ -104,7 +104,7 @@ int ocb3_init(ocb3_state *ocb, int cipher,
    }
 
    /* The blockcipher must have a 128-bit blocksize */
-   if (cipher_descriptor[cipher].block_length != 16) {
+   if (cipher_descriptor[cipher]->block_length != 16) {
       return CRYPT_INVALID_ARG;
    }
 
@@ -115,7 +115,7 @@ int ocb3_init(ocb3_state *ocb, int cipher,
    ocb->tag_len = taglen;
 
    /* determine which polys to use */
-   ocb->block_len = cipher_descriptor[cipher].block_length;
+   ocb->block_len = cipher_descriptor[cipher]->block_length;
    x = (int)LTC_ARRAY_SIZE(polys);
    for (poly = 0; poly < x; poly++) {
        if (polys[poly].len == ocb->block_len) {

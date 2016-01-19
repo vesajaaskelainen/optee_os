@@ -24,18 +24,18 @@ int register_cipher(const struct ltc_cipher_descriptor *cipher)
    /* is it already registered? */
    LTC_MUTEX_LOCK(&ltc_cipher_mutex);
    for (x = 0; x < TAB_SIZE; x++) {
-       if (cipher_descriptor[x].name != NULL && cipher_descriptor[x].ID == cipher->ID) {
+       if (cipher_descriptor[x] != NULL && cipher_descriptor[x]->ID == cipher->ID) {
           LTC_MUTEX_UNLOCK(&ltc_cipher_mutex);
           return x;
        }
-       if (cipher_descriptor[x].name == NULL && blank == -1) {
+       if (cipher_descriptor[x] == NULL && blank == -1) {
           blank = x;
        }
    }
 
    /* find a blank spot */
    if (blank != -1) {
-       XMEMCPY(&cipher_descriptor[blank], cipher, sizeof(struct ltc_cipher_descriptor));
+       cipher_descriptor[blank] = cipher;
    }
 
    /* no spot */

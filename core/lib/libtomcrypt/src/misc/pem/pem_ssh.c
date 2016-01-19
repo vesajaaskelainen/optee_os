@@ -607,7 +607,7 @@ static int s_decrypt_private_keys(unsigned char *in, unsigned long *inlen,
       }
 
       iv = symkey + opts->cipher->keylen;
-      iv_len = mode == cm_gcm ? 12 : cipher_descriptor[cipher].block_length;
+      iv_len = mode == cm_gcm ? 12 : cipher_descriptor[cipher]->block_length;
       symkey_len = opts->cipher->keylen + iv_len;
    } else {
       iv = iv_;

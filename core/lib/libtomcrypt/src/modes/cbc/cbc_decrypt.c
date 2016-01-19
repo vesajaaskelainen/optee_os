@@ -50,8 +50,8 @@ int cbc_decrypt(const unsigned char *ct, unsigned char *pt, unsigned long len, s
    }
 #endif
 
-   if (cipher_descriptor[cbc->ecb.cipher].accel_cbc_decrypt != NULL) {
-      return cipher_descriptor[cbc->ecb.cipher].accel_cbc_decrypt(ct, pt, len / cbc->ecb.blocklen, cbc->IV, &cbc->ecb.key);
+   if (cipher_descriptor[cbc->ecb.cipher]->accel_cbc_decrypt != NULL) {
+      return cipher_descriptor[cbc->ecb.cipher]->accel_cbc_decrypt(ct, pt, len / cbc->ecb.blocklen, cbc->IV, &cbc->ecb.key);
    }
    while (len) {
       /* decrypt */

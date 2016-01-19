@@ -32,7 +32,7 @@ int xts_start(int cipher, const unsigned char *key1, const unsigned char *key2, 
       return err;
    }
 
-   if (cipher_descriptor[cipher].block_length != 16) {
+   if (cipher_descriptor[cipher]->block_length != 16) {
       return CRYPT_INVALID_ARG;
    }
 

@@ -50,7 +50,7 @@ int pmac_init(pmac_state *pmac, int cipher, const unsigned char *key, unsigned l
    }
 
    /* determine which polys to use */
-   pmac->block_len = cipher_descriptor[cipher].block_length;
+   pmac->block_len = cipher_descriptor[cipher]->block_length;
    for (poly = 0; poly < (int)LTC_ARRAY_SIZE(polys); poly++) {
        if (polys[poly].len == pmac->block_len) {
           break;

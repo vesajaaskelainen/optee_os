@@ -74,7 +74,7 @@ int ccm_memory(int cipher,
    if ((err = cipher_is_valid(cipher)) != CRYPT_OK) {
       return err;
    }
-   if (cipher_descriptor[cipher].block_length != 16) {
+   if (cipher_descriptor[cipher]->block_length != 16) {
       return CRYPT_INVALID_CIPHER;
    }
 
@@ -88,8 +88,8 @@ int ccm_memory(int cipher,
    }
 
    /* is there an accelerator? */
-   if (cipher_descriptor[cipher].accel_ccm_memory != NULL) {
-       return cipher_descriptor[cipher].accel_ccm_memory(
+   if (cipher_descriptor[cipher]->accel_ccm_memory != NULL) {
+       return cipher_descriptor[cipher]->accel_ccm_memory(
            key,    keylen,
            (uskey == NULL) ? NULL : &uskey->key,
            nonce,  noncelen,
