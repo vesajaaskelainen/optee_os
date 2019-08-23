@@ -225,6 +225,8 @@ int rsa_key_valid_op(ltc_rsa_op op, ltc_rsa_op_checked *check)
       case LTC_PKCS1_SIGN:
       case LTC_PKCS1_VERIFY:
          return s_rsa_key_valid_sign(check);
+      default:
+         break;
    }
    return CRYPT_ERROR;
 }
