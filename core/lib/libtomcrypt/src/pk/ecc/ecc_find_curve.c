@@ -184,6 +184,11 @@ static const struct {
       "1.2.250.1.223.101.256.1", { "FRP256V1", NULL }
    },
 #endif
+#ifdef LTC_ECC_SM2
+   {
+      "1.2.156.10197.1.301", { "SM2", NULL }
+   },
+#endif
    {
       NULL, { NULL }
    }
