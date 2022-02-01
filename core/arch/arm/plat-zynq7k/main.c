@@ -118,6 +118,7 @@ void plat_primary_init_early(void)
 	io_write32(SECURITY4_QSPI, ACCESS_BITS_ALL);
 	io_write32(SECURITY6_APB_SLAVES, ACCESS_BITS_ALL);
 
+	/* Unlock SLCR register access */
 	io_write32(SLCR_UNLOCK, SLCR_UNLOCK_MAGIC);
 
 	io_write32(SLCR_TZ_DDR_RAM, ACCESS_BITS_ALL);
@@ -128,7 +129,10 @@ void plat_primary_init_early(void)
 	io_write32(SLCR_TZ_SDIO, 0x3);
 	io_write32(SLCR_TZ_USB, 0x3);
 
+	/* Lock SLCR register access */
 	io_write32(SLCR_LOCK, SLCR_LOCK_MAGIC);
+
+	dmb();
 }
 
 void plat_console_init(void)
