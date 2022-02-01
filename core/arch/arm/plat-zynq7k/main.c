@@ -104,6 +104,10 @@ void plat_primary_init_early(void)
 	sev();
 #endif
 
+	/* Unlock devcfg registers */
+	/* Note: There is no lock as access is needed during normal usage */
+	io_write32(DEVCFG_UNLOCK, DEVCFG_UNLOCK_MAGIC);
+
 	/* SCU config */
 	io_write32(SCU_BASE + SCU_INV_SEC, SCU_INV_CTRL_INIT);
 	io_write32(SCU_BASE + SCU_SAC, SCU_SAC_CTRL_INIT);
