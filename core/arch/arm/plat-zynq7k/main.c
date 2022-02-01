@@ -68,7 +68,7 @@ void plat_primary_init_early(void)
 	io_write32(SCU_BASE + SCU_NSAC, SCU_NSAC_CTRL_INIT);
 
 	/* SCU enable */
-	io_setbits32(SCU_BASE + SCU_CTRL, 0x1);
+	io_setbits32(SCU_BASE + SCU_CTRL, SCU_CTRL_SCU_ENABLE);
 
 	/* NS Access control */
 	io_write32(SECURITY2_SDIO0, ACCESS_BITS_ALL);
