@@ -52,9 +52,51 @@ register_phys_mem_pgdir(MEM_AREA_IO_SEC, GIC_BASE, CORE_MMU_PGDIR_SIZE);
 register_phys_mem_pgdir(MEM_AREA_IO_SEC, PL310_BASE, CORE_MMU_PGDIR_SIZE);
 register_phys_mem_pgdir(MEM_AREA_IO_SEC, SLCR_BASE, CORE_MMU_PGDIR_SIZE);
 
+static void remap_address_space(void)
+{
+	/* Re-map OCM memory to high and use low for DDR */
+	/* Ref: 29.4.1 Changing Address Mapping */
+
+	/* 1. Complete all outstanding transactions */
+	dsb();
+	isb();
+
+	/* Note: Code is executed in higher DDR memory so there should be no
+	 * problems with caches
+	 */
+
+	/* 5. Unlock SLCR register access */
+	io_write32(SLCR_UNLOCK, SLCR_UNLOCK_MAGIC);
+
+	/* 6. Map ALL OCM memory to high addresses */
+	io_setbits32(SLCR_OCM_CFG, 0xF);
+
+	/* 7. Re-lock SLCR register access */
+	io_write32(SLCR_LOCK, SLCR_LOCK_MAGIC);
+
+	/* 8. Configure mpcore.Filtering_Start_Address_Register to show DDR at
+	 * low addresses
+	 */
+	io_write32(SCU_BASE + SCU_FILT_SA, 0);
+
+	/* 9. Configure mpcore.Filtering_End_Address_Register to default value
+	 */
+	io_write32(SCU_BASE + SCU_FILT_EA, 0xFFE00000);
+
+	/* 10. Enable address filtering */
+	io_setbits32(SCU_BASE + SCU_CTRL, SCU_CTRL_ADDRESS_FILTERING_ENABLE);
+
+	/* 11. Ensure that the access has completed to the SLCR by issuing a
+	 * data memory barrier
+	 */
+	dmb();
+}
+
 void plat_primary_init_early(void)
 {
 	/* primary core */
+	remap_address_space();
+
 #if defined(CFG_BOOT_SECONDARY_REQUEST)
 	/* set secondary entry address and release core */
 	io_write32(SECONDARY_ENTRY_DROP, TEE_LOAD_ADDR);
