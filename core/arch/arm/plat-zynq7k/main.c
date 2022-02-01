@@ -133,6 +133,14 @@ void plat_primary_init_early(void)
 	io_write32(SLCR_TZ_SDIO, 0x3);
 	io_write32(SLCR_TZ_USB, 0x3);
 
+	/* Configure PS interconnect's DDR port QoS */
+
+	/* Set source as DDR_URGENT register */
+	io_write32(SLCR_DDR_URGENT_SEL, 0x0);
+
+	/* Enable write priority for ports S2 & S3 */
+	io_write32(SLCR_DDR_URGENT, 0x0C);
+
 	/* Lock SLCR register access */
 	io_write32(SLCR_LOCK, SLCR_LOCK_MAGIC);
 
