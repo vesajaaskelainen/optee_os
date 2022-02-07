@@ -125,7 +125,8 @@ void plat_primary_init_early(void)
 	/* Unlock SLCR register access */
 	io_write32(SLCR_UNLOCK, SLCR_UNLOCK_MAGIC);
 
-	io_write32(SLCR_TZ_DDR_RAM, ACCESS_BITS_ALL);
+	/* Note: high 64 MiBs of DDR is firewalled only for OP-TEE */
+	io_write32(SLCR_TZ_DDR_RAM, GENMASK_32(14, 0));
 	io_write32(SLCR_TZ_DMA_NS, 0x1);
 	io_write32(SLCR_TZ_DMA_IRQ_NS, 0xFFFF);
 	io_write32(SLCR_TZ_DMA_PERIPH_NS, 0xF);

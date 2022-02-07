@@ -29,6 +29,8 @@
 #ifndef PLATFORM_CONFIG_H
 #define PLATFORM_CONFIG_H
 
+#include <mm/generic_ram_layout.h>
+
 #define STACK_ALIGNMENT			64
 
 /* For Zynq7000 board */
@@ -72,8 +74,6 @@
 #define UART1_BASE			0xE0001000
 
 #define CONSOLE_UART_BASE		UART1_BASE
-
-#define TEE_RAM_VA_SIZE			(1024 * 1024)
 
 /*
  * PL310 TAG RAM Control Register
@@ -165,94 +165,5 @@
 
 /* place in OCRAM to write secondary entry to */
 #define SECONDARY_ENTRY_DROP		0xFFFFFFF0
-
-/* define the memory areas */
-
-#ifdef CFG_WITH_PAGER
-
-/*
- * TEE/TZ RAM layout:
- *
- *  +---------------------------------------+  <- CFG_CORE_TZSRAM_EMUL_START
- *  | TEE private highly | TEE_RAM          |   ^
- *  |   secure memory    |                  |   | CFG_CORE_TZSRAM_EMUL_SIZE
- *  +---------------------------------------+   v
- *
- *  +---------------------------------------+  <- TZDRAM_BASE
- *  | TEE private secure |  TA_RAM          |   ^  + TZDRAM_SIZE
- *  |   external memory  |                  |   v
- *  +---------------------------------------+  <- TEE_SHMEM_START
- *  |     Non secure     |  SHM             |   |
- *  |   shared memory    |                  |   |  + TEE_SHMEM_SIZE
- *  +---------------------------------------+   v
- *
- *  TEE_RAM : default 256kByte
- *  TA_RAM  : all what is left in DDR TEE reserved area
- *  PUB_RAM : default 2MByte
- */
-
-/* emulated SRAM, 256K at start of secure DDR */
-
-#define TZSRAM_BASE			0x3E000000
-#define TZSRAM_SIZE			CFG_CORE_TZSRAM_EMUL_SIZE
-
-/* Location of trusted dram */
-
-#define TEE_RAM_START			TZSRAM_BASE
-#define TEE_RAM_PH_SIZE			TZSRAM_SIZE
-
-#define TZDRAM_BASE			0x3e100000
-#define TZDRAM_SIZE			0x01e00000
-
-#define TEE_SHMEM_START			0x3ff00000
-#define TEE_SHMEM_SIZE			0x00100000
-
-#define TA_RAM_START			TZDRAM_BASE
-#define TA_RAM_SIZE			TZDRAM_SIZE
-
-#ifdef CFG_TEE_LOAD_ADDR
-#define TEE_LOAD_ADDR			CFG_TEE_LOAD_ADDR
-#else
-#define TEE_LOAD_ADDR			TEE_RAM_START
-#endif
-
-#else /* CFG_WITH_PAGER */
-
-/*
- * TEE/TZ RAM layout:
- *
- *  +---------------------------------------+  <- TZDRAM_BASE
- *  | TEE private secure |  TEE_RAM         |   ^
- *  |   external memory  +------------------+   |
- *  |                    |  TA_RAM          |   |
- *  +---------------------------------------+   | TZDRAM_SIZE
- *  |     Non secure     |  SHM             |   |
- *  |   shared memory    |                  |   |
- *  +---------------------------------------+   v
- *
- *  TEE_RAM : 1MByte
- *  PUB_RAM : 1MByte
- *  TA_RAM  : all what is left (at least 2MByte !)
- */
-
-#define TZDRAM_BASE			0x3E000000
-#define TZDRAM_SIZE			(0x02000000 - TEE_SHMEM_SIZE)
-
-#define TEE_RAM_START			TZDRAM_BASE
-#define TEE_RAM_PH_SIZE			(1 * 1024 * 1024)
-
-#define TA_RAM_START			(TZDRAM_BASE + TEE_RAM_PH_SIZE)
-#define TA_RAM_SIZE			(TZDRAM_SIZE - TEE_RAM_PH_SIZE)
-
-#define TEE_SHMEM_START			(TZDRAM_BASE + TZDRAM_SIZE)
-#define TEE_SHMEM_SIZE			0x00100000
-
-#ifdef CFG_TEE_LOAD_ADDR
-#define TEE_LOAD_ADDR			CFG_TEE_LOAD_ADDR
-#else
-#define TEE_LOAD_ADDR			TEE_RAM_START
-#endif
-
-#endif /* CFG_WITH_PAGER */
 
 #endif /*PLATFORM_CONFIG_H*/
