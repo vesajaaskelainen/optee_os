@@ -326,6 +326,18 @@ static uint32_t read_ps_revision(uint32_t *val)
 	return OPTEE_SMC_RETURN_OK;
 }
 
+static uint32_t read_boot_mode(uint32_t *val)
+{
+	vaddr_t slcr_base = slcr_get_base();
+	uint32_t boot_mode = 0;
+
+	boot_mode = io_read32(slcr_base + BOOT_MODE_OFFSET);
+	*val = (boot_mode & BOOT_MODE_BOOT_MODE_MASK) >>
+	       BOOT_MODE_BOOT_MODE_SHIFT;
+
+	return OPTEE_SMC_RETURN_OK;
+}
+
 static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
 				       struct thread_smc_args *args)
 {
@@ -335,6 +347,9 @@ static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
 		break;
 	case ZYNQ7K_SMC_FUNCID_READ_PS_REVISION:
 		args->a0 = read_ps_revision(&args->a1);
+		break;
+	case ZYNQ7K_SMC_FUNCID_READ_BOOT_MODE:
+		args->a0 = read_boot_mode(&args->a1);
 		break;
 	default:
 		return SM_HANDLER_PENDING_SMC;

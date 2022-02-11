@@ -58,4 +58,29 @@
 			   OPTEE_SMC_OWNER_OEM, \
 			   ZYNQ7K_SMC_FUNCID_READ_PS_REVISION)
 
+/*
+ * Read Boot Mode (Boot mode pins)
+ *
+ * Call register usage:
+ * a0	SMC Function ID, ZYNQ7K_SMC_READ_BOOT_MODE
+ * a1-7	Not used
+ *
+ * Normal return register usage:
+ * a0	OPTEE_SMC_RETURN_OK
+ * a1	BOOT_MODE
+ * a2-3	Not used
+ * a4-7	Preserved
+ *
+ * OPTEE_SMC_RETURN_EBADCMD on Invalid input offset:
+ * a0	OPTEE_SMC_RETURN_EBADCMD
+ * a1	Undefined value
+ * a2-3	Not used
+ * a4-7	Preserved
+ */
+#define ZYNQ7K_SMC_FUNCID_READ_BOOT_MODE	0x104
+#define ZYNQ7K_SMC_READ_BOOT_MODE \
+	OPTEE_SMC_CALL_VAL(OPTEE_SMC_32, OPTEE_SMC_FAST_CALL, \
+			   OPTEE_SMC_OWNER_OEM, \
+			   ZYNQ7K_SMC_FUNCID_READ_BOOT_MODE)
+
 #endif /* CORE_ARCH_ARM_PLAT_ZYNQ7K_ZYNQ7K_SMC_H_ */
