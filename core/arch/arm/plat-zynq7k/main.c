@@ -338,6 +338,18 @@ static uint32_t read_boot_mode(uint32_t *val)
 	return OPTEE_SMC_RETURN_OK;
 }
 
+static uint32_t read_secure_state(uint32_t *val)
+{
+	vaddr_t devcfg_base = devcfg_get_base();
+	uint32_t ctrl = 0;
+
+	ctrl = io_read32(devcfg_base + DEVCFG_CTRL_OFFSET);
+
+	*val = !!(ctrl & DEVCFG_CTRL_SEC_EN);
+
+	return OPTEE_SMC_RETURN_OK;
+}
+
 static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
 				       struct thread_smc_args *args)
 {
@@ -350,6 +362,9 @@ static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
 		break;
 	case ZYNQ7K_SMC_FUNCID_READ_BOOT_MODE:
 		args->a0 = read_boot_mode(&args->a1);
+		break;
+	case ZYNQ7K_SMC_FUNCID_READ_SECURE_STATE:
+		args->a0 = read_secure_state(&args->a1);
 		break;
 	default:
 		return SM_HANDLER_PENDING_SMC;
