@@ -16,6 +16,16 @@ $(call force,CFG_SECURE_TIME_SOURCE_REE,y)
 # designs as atomic contexts cannot mask FIQ out.
 $(call force,CFG_CORE_WORKAROUND_ARM_NMFI,y)
 
+# Override this to enable legacy platform SMC interface
+CFG_ZYNQ7K_LEGACY_PLATFORM_SMC ?= n
+
+ifeq ($(CFG_ZYNQ7K_LEGACY_PLATFORM_SMC),y)
+# Legacy platform SMC handler support
+else
+# Enable secure monitor's platform handler support
+$(call force,CFG_SM_PLATFORM_HANDLER,y)
+endif
+
 CFG_BOOT_SYNC_CPU ?= y
 CFG_BOOT_SECONDARY_REQUEST ?= y
 CFG_CRYPTO_SIZE_OPTIMIZATION ?= n

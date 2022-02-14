@@ -41,8 +41,11 @@
 #include <mm/core_memprot.h>
 #include <platform_config.h>
 #include <platform_smc.h>
+#include <sm/sm.h>
 #include <stdint.h>
+#if defined(CFG_ZYNQ7K_LEGACY_PLATFORM_SMC)
 #include <tee/entry_fast.h>
+#endif
 
 static struct cdns_uart_data console_data;
 
@@ -210,6 +213,7 @@ void boot_secondary_init_intc(void)
 	gic_init_per_cpu();
 }
 
+#if defined(CFG_ZYNQ7K_LEGACY_PLATFORM_SMC)
 static vaddr_t slcr_access_range[] = {
 	0x004, 0x008,	/* lock, unlock */
 	0x100, 0x1FF,	/* PLL */
@@ -274,3 +278,30 @@ void tee_entry_fast(struct thread_smc_args *args)
 		break;
 	}
 }
+#else
+static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
+				       struct thread_smc_args *args)
+{
+	switch (OPTEE_SMC_FUNC_NUM(args->a0)) {
+	default:
+		return SM_HANDLER_PENDING_SMC;
+	}
+
+	return SM_HANDLER_SMC_HANDLED;
+}
+
+enum sm_handler_ret sm_platform_handler(struct sm_ctx *ctx)
+{
+	struct thread_smc_args *args = (void *)&ctx->nsec.r0;
+
+	if (!OPTEE_SMC_IS_FAST_CALL(args->a0))
+		return SM_HANDLER_PENDING_SMC;
+
+	switch (OPTEE_SMC_OWNER_NUM(args->a0)) {
+	case OPTEE_SMC_OWNER_OEM:
+		return oem_service(ctx, args);
+	default:
+		return SM_HANDLER_PENDING_SMC;
+	}
+}
+#endif
