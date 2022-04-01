@@ -1,5 +1,6 @@
 /* LibTomCrypt, modular cryptographic library -- Tom St Denis */
 /* SPDX-License-Identifier: Unlicense */
+#include <fault_mitigation.h>
 #include "tomcrypt_private.h"
 
 /**
@@ -27,12 +28,15 @@ int rsa_verify_hash_v2(const unsigned char   *sig,    unsigned long siglen,
 {
   unsigned long modulus_bitlen, modulus_bytelen, x;
   int           err;
+  unsigned int  inc1 = 0;
   unsigned char *tmpbuf;
   ltc_rsa_op_checked op_checked = ltc_rsa_op_checked_init(key, params);
+  struct ftmn   ftmn = { };
 
   /* stat is cleared before anything else can return, it stays 0 unless the signature is good */
   LTC_ARGCHK(stat  != NULL);
   *stat = 0;
+  FTMN_SET_CHECK_RES(&ftmn, FTMN_INCR0, 1);
 
   LTC_ARGCHK(hash  != NULL);
   LTC_ARGCHK(sig   != NULL);
@@ -73,12 +77,18 @@ int rsa_verify_hash_v2(const unsigned char   *sig,    unsigned long siglen,
   if (params->padding == LTC_PKCS_1_PSS) {
     /* PSS decode and verify it */
 
+    FTMN_PUSH_LINKED_CALL(&ftmn, FTMN_FUNC_HASH("ltc_pkcs_1_pss_decode_mgf1"));
     if(modulus_bitlen%8 == 1){
       err = ltc_pkcs_1_pss_decode_mgf1(hash, hashlen, tmpbuf+1, x-1, params, modulus_bitlen, stat);
     }
     else{
       err = ltc_pkcs_1_pss_decode_mgf1(hash, hashlen, tmpbuf, x, params, modulus_bitlen, stat);
     }
+    if (*stat) {
+      FTMN_SET_CHECK_RES_FROM_CALL(&ftmn, FTMN_INCR1, 0);
+      inc1 = 1;
+    }
+    FTMN_POP_LINKED_CALL(&ftmn);
 
   } else {
     /* PKCS #1 v1.5 decode it */
@@ -133,15 +143,19 @@ int rsa_verify_hash_v2(const unsigned char   *sig,    unsigned long siglen,
           (digestinfo[0].size == hash_descriptor[op_checked.hash_alg]->OIDlen) &&
         (XMEMCMP(digestinfo[0].data, hash_descriptor[op_checked.hash_alg]->OID, sizeof(unsigned long) * hash_descriptor[op_checked.hash_alg]->OIDlen) == 0) &&
           (siginfo[1].size == hashlen) &&
-        (XMEMCMP(siginfo[1].data, hash, hashlen) == 0)) {
+        (ftmn_set_check_res_memcmp(&ftmn, FTMN_INCR1, XMEMCMP,
+				   siginfo[1].data, hash, hashlen) == 0)) {
          *stat = 1;
       }
+      inc1 = 1;
     } else {
       /* only check if the hash is equal */
       if ((hashlen == outlen) &&
-          (XMEMCMP(out, hash, hashlen) == 0)) {
+          (ftmn_set_check_res_memcmp(&ftmn, FTMN_INCR1, XMEMCMP,
+				     out, hash, hashlen) == 0)) {
         *stat = 1;
       }
+      inc1 = 1;
     }
 
 #ifdef LTC_CLEAN_STACK
@@ -155,6 +169,7 @@ bail_2:
   zeromem(tmpbuf, siglen);
 #endif
   XFREE(tmpbuf);
+  FTMN_CALLEE_DONE_CHECK(&ftmn, FTMN_INCR0, FTMN_STEP_COUNT(1, inc1), !*stat);
   return err;
 }
 
