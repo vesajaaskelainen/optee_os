@@ -56,6 +56,8 @@ register_phys_mem_pgdir(MEM_AREA_IO_SEC, GIC_BASE, CORE_MMU_PGDIR_SIZE);
 register_phys_mem_pgdir(MEM_AREA_IO_SEC, PL310_BASE, CORE_MMU_PGDIR_SIZE);
 register_phys_mem_pgdir(MEM_AREA_IO_SEC, SLCR_BASE, CORE_MMU_PGDIR_SIZE);
 register_phys_mem_pgdir(MEM_AREA_IO_SEC, DEVCFG_BASE, CORE_MMU_PGDIR_SIZE);
+register_phys_mem_pgdir(MEM_AREA_IO_SEC, GPV_TRUSTZONE_BASE,
+			CORE_MMU_PGDIR_SIZE);
 
 static void remap_address_space(void)
 {
@@ -146,6 +148,15 @@ void plat_primary_init_early(void)
 
 	/* Enable write priority for ports S2 & S3 */
 	io_write32(SLCR_DDR_URGENT, 0x0C);
+
+	/*
+	 * Configure access for peripherals synthesized in FPGA side through:
+	 *
+	 * - M_AXI_GP0
+	 * - M_AXI_GP1
+	 */
+	io_write32(SECURITY_GP0_AXI_REG, SECURITY_GPX_AXI_NS_ENABLE);
+	io_write32(SECURITY_GP1_AXI_REG, SECURITY_GPX_AXI_NS_ENABLE);
 
 	/* Lock SLCR register access */
 	io_write32(SLCR_LOCK, SLCR_LOCK_MAGIC);
