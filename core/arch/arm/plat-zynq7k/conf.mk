@@ -47,6 +47,10 @@ ifeq ($(CFG_ZYNQ7K_CLK),y)
 $(call force,CFG_DRIVERS_CLK,y)
 endif
 
+# Enable PSCI access for controlling CPU cores
+CFG_PSCI_ARM32 ?= y
+CFG_PSCI_ARM32_WAIT_CPU_ON ?= y
+
 # Default enable SCMI PTA support
 CFG_SCMI_PTA ?= y
 ifeq ($(CFG_SCMI_PTA),y)
