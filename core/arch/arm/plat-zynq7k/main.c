@@ -158,6 +158,10 @@ void plat_primary_init_early(void)
 	io_write32(SECURITY_GP0_AXI_REG, SECURITY_GPX_AXI_NS_ENABLE);
 	io_write32(SECURITY_GP1_AXI_REG, SECURITY_GPX_AXI_NS_ENABLE);
 
+	/* Enable non-secure access for DDRC and TTC1 */
+	io_write32(SECURITY_APB_REG, SECURITY_APB_DDRC_NS |
+				     SECURITY_APB_TTC1_NS);
+
 	/* Lock SLCR register access */
 	io_write32(SLCR_LOCK, SLCR_LOCK_MAGIC);
 
