@@ -1188,7 +1188,7 @@ int boot_core_release(size_t core_idx, paddr_t entry)
  */
 struct ns_entry_context *boot_core_hpen(void)
 {
-#ifdef CFG_PSCI_ARM32
+#if defined(CFG_PSCI_ARM32) && !defined(CFG_PSCI_ARM32_WAIT_CPU_ON)
 	return &ns_entry_contexts[get_core_pos()];
 #else
 	do {
