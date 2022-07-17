@@ -79,12 +79,12 @@ void plat_primary_init_early(void)
 	io_write32(SLCR_UNLOCK, SLCR_UNLOCK_MAGIC);
 
 	io_write32(SLCR_TZ_DDR_RAM, ACCESS_BITS_ALL);
-	io_write32(SLCR_TZ_DMA_NS, ACCESS_BITS_ALL);
-	io_write32(SLCR_TZ_DMA_IRQ_NS, ACCESS_BITS_ALL);
-	io_write32(SLCR_TZ_DMA_PERIPH_NS, ACCESS_BITS_ALL);
-	io_write32(SLCR_TZ_GEM, ACCESS_BITS_ALL);
-	io_write32(SLCR_TZ_SDIO, ACCESS_BITS_ALL);
-	io_write32(SLCR_TZ_USB, ACCESS_BITS_ALL);
+	io_write32(SLCR_TZ_DMA_NS, 0x1);
+	io_write32(SLCR_TZ_DMA_IRQ_NS, 0xFFFF);
+	io_write32(SLCR_TZ_DMA_PERIPH_NS, 0xF);
+	io_write32(SLCR_TZ_GEM, 0x3);
+	io_write32(SLCR_TZ_SDIO, 0x3);
+	io_write32(SLCR_TZ_USB, 0x3);
 
 	io_write32(SLCR_LOCK, SLCR_LOCK_MAGIC);
 }
