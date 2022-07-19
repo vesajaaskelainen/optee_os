@@ -108,4 +108,56 @@
 			   OPTEE_SMC_OWNER_OEM, \
 			   ZYNQ7K_SMC_FUNCID_READ_SECURE_STATE)
 
+/* XADC SMC service */
+#define ZYNQ7K_SMC_XADC_BASE	0x1000
+
+/*
+ * Read XADC registers
+ *
+ * Call register usage:
+ * a0	SMC Function ID, ZYNQ7K_SMC_XADC_READ
+ * a1	Register offset
+ * a2-7	Not used
+ *
+ * Normal return register usage:
+ * a0	OPTEE_SMC_RETURN_OK
+ * a1	Value read back
+ * a2-3	Not used
+ * a4-7	Preserved
+ *
+ * OPTEE_SMC_RETURN_EBADCMD on Invalid input offset:
+ * a0	OPTEE_SMC_RETURN_EBADCMD
+ * a1	Undefined value
+ * a2-3	Not used
+ * a4-7	Preserved
+ */
+#define ZYNQ7K_SMC_FUNCID_XADC_READ  (ZYNQ7K_SMC_XADC_BASE + 0x0)
+#define ZYNQ7K_SMC_XADC_READ \
+	OPTEE_SMC_CALL_VAL(OPTEE_SMC_32, OPTEE_SMC_FAST_CALL, \
+			   OPTEE_SMC_OWNER_OEM, ZYNQ7K_SMC_FUNCID_XADC_READ)
+
+/*
+ * Write XADC registers
+ *
+ * Call register usage:
+ * a0	SMC Function ID, ZYNQ7K_SMC_XADC_WRITE
+ * a1	Register offset
+ * a2	Value to write
+ * a3-7	Not used
+ *
+ * Normal return register usage:
+ * a0	OPTEE_SMC_RETURN_OK
+ * a1-3	Not used
+ * a4-7	Preserved
+ *
+ * OPTEE_SMC_RETURN_EBADCMD on Invalid input offset:
+ * a0	OPTEE_SMC_RETURN_EBADCMD
+ * a1-3	Not used
+ * a4-7	Preserved
+ */
+#define ZYNQ7K_SMC_FUNCID_XADC_WRITE  (ZYNQ7K_SMC_XADC_BASE + 0x1)
+#define ZYNQ7K_SMC_XADC_WRITE \
+	OPTEE_SMC_CALL_VAL(OPTEE_SMC_32, OPTEE_SMC_FAST_CALL, \
+			   OPTEE_SMC_OWNER_OEM, ZYNQ7K_SMC_FUNCID_XADC_WRITE)
+
 #endif /* CORE_ARCH_ARM_PLAT_ZYNQ7K_ZYNQ7K_SMC_H_ */

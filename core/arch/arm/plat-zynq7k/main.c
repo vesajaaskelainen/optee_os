@@ -387,6 +387,47 @@ static uint32_t read_secure_state(uint32_t *val)
 	return OPTEE_SMC_RETURN_OK;
 }
 
+static bool is_valid_xadc_register(uint32_t addr)
+{
+	switch (addr) {
+	case XADCIF_CFG_OFFSET:
+	case XADCIF_INT_STS_OFFSET:
+	case XADCIF_INT_MASK_OFFSET:
+	case XADCIF_MSTS_OFFSET:
+	case XADCIF_CMDFIFO_OFFSET:
+	case XADCIF_RDFIFO_OFFSET:
+	case XADCIF_MCTL_OFFSET:
+		return true;
+
+	default:
+		return false;
+	}
+}
+
+static uint32_t read_xadc(uint32_t addr, uint32_t *val)
+{
+	vaddr_t devcfg_base = devcfg_get_base();
+
+	if (!is_valid_xadc_register(addr))
+		return OPTEE_SMC_RETURN_EBADADDR;
+
+	*val = io_read32(devcfg_base + XADCIF_BASE_OFFSET + addr);
+
+	return OPTEE_SMC_RETURN_OK;
+}
+
+static uint32_t write_xadc(uint32_t addr, uint32_t val)
+{
+	vaddr_t devcfg_base = devcfg_get_base();
+
+	if (!is_valid_xadc_register(addr))
+		return OPTEE_SMC_RETURN_EBADADDR;
+
+	io_write32(devcfg_base + XADCIF_BASE_OFFSET + addr, val);
+
+	return OPTEE_SMC_RETURN_OK;
+}
+
 static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
 				       struct thread_smc_args *args)
 {
@@ -402,6 +443,12 @@ static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
 		break;
 	case ZYNQ7K_SMC_FUNCID_READ_SECURE_STATE:
 		args->a0 = read_secure_state(&args->a1);
+		break;
+	case ZYNQ7K_SMC_FUNCID_XADC_READ:
+		args->a0 = read_xadc(args->a1, &args->a1);
+		break;
+	case ZYNQ7K_SMC_FUNCID_XADC_WRITE:
+		args->a0 = write_xadc(args->a1, args->a2);
 		break;
 	default:
 		return SM_HANDLER_PENDING_SMC;
