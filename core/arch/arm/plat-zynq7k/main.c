@@ -387,6 +387,13 @@ static uint32_t read_secure_state(uint32_t *val)
 	return OPTEE_SMC_RETURN_OK;
 }
 
+static uint32_t read_cpu_clock_frequency(uint32_t *val)
+{
+	*val = plat_get_freq();
+
+	return OPTEE_SMC_RETURN_OK;
+}
+
 static bool is_valid_xadc_register(uint32_t addr)
 {
 	switch (addr) {
@@ -443,6 +450,9 @@ static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
 		break;
 	case ZYNQ7K_SMC_FUNCID_READ_SECURE_STATE:
 		args->a0 = read_secure_state(&args->a1);
+		break;
+	case ZYNQ7K_SMC_FUNCID_READ_CPU_CLOCK_FREQUENCY:
+		args->a0 = read_cpu_clock_frequency(&args->a1);
 		break;
 	case ZYNQ7K_SMC_FUNCID_XADC_READ:
 		args->a0 = read_xadc(args->a1, &args->a1);
