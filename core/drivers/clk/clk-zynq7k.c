@@ -965,6 +965,13 @@ static TEE_Result register_zynq7k_clocks(void)
 	return TEE_SUCCESS;
 }
 
+unsigned long plat_get_freq(void)
+{
+	assert(zynq7k_ps_clk_freq);
+
+	return zynq7k_get_cpu_clk(cpu_6or4x_clk);
+}
+
 static TEE_Result get_ps_clk_freq_from_dt(void)
 {
 	int scmi_node = 0;

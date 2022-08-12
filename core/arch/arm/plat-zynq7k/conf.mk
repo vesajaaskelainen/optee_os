@@ -9,6 +9,7 @@ $(call force,CFG_CDNS_UART,y)
 $(call force,CFG_PL310,y)
 $(call force,CFG_PL310_LOCKED,y)
 $(call force,CFG_SECURE_TIME_SOURCE_REE,y)
+$(call force,CFG_CORE_HAS_GENERIC_TIMER,n)
 
 # Xilinx Zynq-7000's Cortex-A9 core has been configured with Non-maskable FIQ
 # (NMFI) support. This means that FIQ interrupts cannot be used in system
