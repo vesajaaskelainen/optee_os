@@ -32,8 +32,29 @@ CFG_ENABLE_SCTLR_RR ?= y
 
 # TrustZone DDR firewall is in steps of 64 MiB
 # Use last 64 MiB of DDR (1 GiB) for OP-TEE
-# Setup SHMEM just below that area
-CFG_TZDRAM_START ?= 0x3C000000
-CFG_TZDRAM_SIZE  ?= 0x04000000
-CFG_SHMEM_START  ?= 0x3BF00000
-CFG_SHMEM_SIZE   ?= 0x00100000
+# Setup SHMEM's just below that area
+CFG_TZDRAM_START  ?= 0x3C000000
+CFG_TZDRAM_SIZE   ?= 0x04000000
+CFG_SHMEM_START   ?= 0x3BF00000
+CFG_SHMEM_SIZE    ?= 0x00100000
+CFG_SCMI_SHM_BASE ?= 0xFFFFF000
+CFG_SCMI_SHM_SIZE ?= 0x00001000
+
+# Either clocks are pre-configured by ps7_init or if dynamic control is
+# needed then they are controlled by OP-TEE
+CFG_ZYNQ7K_CLK ?= y
+ifeq ($(CFG_ZYNQ7K_CLK),y)
+$(call force,CFG_DRIVERS_CLK,y)
+endif
+
+# Default enable SCMI PTA support
+CFG_SCMI_PTA ?= y
+ifeq ($(CFG_SCMI_PTA),y)
+$(call force,CFG_SCMI_MSG_SMT,y)
+$(call force,CFG_SCMI_MSG_SMT_THREAD_ENTRY,y,Mandated by CFG_SCMI_PTA)
+$(call force,CFG_SCMI_MSG_DRIVERS,y,Mandated by CFG_SCMI_PTA)
+ifeq ($(CFG_ZYNQ7K_CLK),y)
+$(call force,CFG_SCMI_MSG_CLOCK,y)
+endif
+# $(call force,CFG_SCMI_MSG_RESET_DOMAIN,y)
+endif

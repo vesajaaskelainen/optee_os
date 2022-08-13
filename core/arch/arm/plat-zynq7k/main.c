@@ -135,6 +135,12 @@ void plat_primary_init_early(void)
 	/* Note: high 64 MiBs of DDR is firewalled only for OP-TEE */
 	io_write32(SLCR_TZ_DDR_RAM, GENMASK_32(14, 0));
 
+	/* Use last 4 KiB of OCM for non-secure access (SCMI buffer) */
+	io_write32(SLCR_TZ_OCM_RAM0, 0);
+	(void)io_read32(SLCR_TZ_OCM_RAM0);
+	io_write32(SLCR_TZ_OCM_RAM1, BIT(31));
+	(void)io_read32(SLCR_TZ_OCM_RAM1);
+
 	/* Reset DMAC so that we can update its TrustZone configuration */
 	io_write32(DMAC_RST_CTRL_REG, DMAC_RST_CTRL_DMAC_RST);
 
