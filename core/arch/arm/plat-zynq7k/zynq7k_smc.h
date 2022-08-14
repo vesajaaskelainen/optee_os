@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (c) 2022, Vaisala Oyj
+ */
+
+#ifndef CORE_ARCH_ARM_PLAT_ZYNQ7K_ZYNQ7K_SMC_H_
+#define CORE_ARCH_ARM_PLAT_ZYNQ7K_ZYNQ7K_SMC_H_
+
+#include <sm/optee_smc.h>
+
+/*
+ * Read PSS IDCODE (Revision, Family, Subfamily codes)
+ *
+ * Call register usage:
+ * a0	SMC Function ID, ZYNQ7K_SMC_READ_PSS_IDCODE
+ * a1-7	Not used
+ *
+ * Normal return register usage:
+ * a0	OPTEE_SMC_RETURN_OK
+ * a1	PSS_IDCODE
+ * a2-3	Not used
+ * a4-7	Preserved
+ *
+ * OPTEE_SMC_RETURN_EBADCMD on Invalid input offset:
+ * a0	OPTEE_SMC_RETURN_EBADCMD
+ * a1	Undefined value
+ * a2-3	Not used
+ * a4-7	Preserved
+ */
+#define ZYNQ7K_SMC_FUNCID_READ_PSS_IDCODE	0x102
+#define ZYNQ7K_SMC_READ_PSS_IDCODE \
+	OPTEE_SMC_CALL_VAL(OPTEE_SMC_32, OPTEE_SMC_FAST_CALL, \
+			   OPTEE_SMC_OWNER_OEM, \
+			   ZYNQ7K_SMC_FUNCID_READ_PSS_IDCODE)
+
+#endif /* CORE_ARCH_ARM_PLAT_ZYNQ7K_ZYNQ7K_SMC_H_ */

@@ -46,6 +46,7 @@
 #if defined(CFG_ZYNQ7K_LEGACY_PLATFORM_SMC)
 #include <tee/entry_fast.h>
 #endif
+#include <zynq7k_smc.h>
 
 static struct cdns_uart_data console_data;
 
@@ -213,6 +214,17 @@ void boot_secondary_init_intc(void)
 	gic_init_per_cpu();
 }
 
+static vaddr_t slcr_get_base(void)
+{
+	static vaddr_t slcr_base;
+
+	if (!slcr_base)
+		slcr_base = (vaddr_t)phys_to_virt(SLCR_BASE, MEM_AREA_IO_SEC,
+						  SLCR_SIZE);
+
+	return slcr_base;
+}
+
 #if defined(CFG_ZYNQ7K_LEGACY_PLATFORM_SMC)
 static vaddr_t slcr_access_range[] = {
 	0x004, 0x008,	/* lock, unlock */
@@ -279,10 +291,22 @@ void tee_entry_fast(struct thread_smc_args *args)
 	}
 }
 #else
+static uint32_t read_pss_idcode(uint32_t *val)
+{
+	vaddr_t slcr_base = slcr_get_base();
+
+	*val = io_read32(slcr_base + PSS_IDCODE_OFFSET);
+
+	return OPTEE_SMC_RETURN_OK;
+}
+
 static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
 				       struct thread_smc_args *args)
 {
 	switch (OPTEE_SMC_FUNC_NUM(args->a0)) {
+	case ZYNQ7K_SMC_FUNCID_READ_PSS_IDCODE:
+		args->a0 = read_pss_idcode(&args->a1);
+		break;
 	default:
 		return SM_HANDLER_PENDING_SMC;
 	}
