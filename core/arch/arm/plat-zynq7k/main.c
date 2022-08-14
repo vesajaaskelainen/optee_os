@@ -134,9 +134,25 @@ void plat_primary_init_early(void)
 
 	/* Note: high 64 MiBs of DDR is firewalled only for OP-TEE */
 	io_write32(SLCR_TZ_DDR_RAM, GENMASK_32(14, 0));
+
+	/* Reset DMAC so that we can update its TrustZone configuration */
+	io_write32(DMAC_RST_CTRL_REG, DMAC_RST_CTRL_DMAC_RST);
+
+	/* Make sure that reset control is written in SLCR */
+	dmb();
+
 	io_write32(SLCR_TZ_DMA_NS, 0x1);
 	io_write32(SLCR_TZ_DMA_IRQ_NS, 0xFFFF);
 	io_write32(SLCR_TZ_DMA_PERIPH_NS, 0xF);
+
+	/* Make sure that new configs are written in SLCR */
+	dmb();
+
+	/* Now de-assert DMAC's reset with new config */
+	io_write32(DMAC_RST_CTRL_REG, 0);
+	dmb();
+
+	/* Configure all GEM, SDIO and USB peripherals as non-secure */
 	io_write32(SLCR_TZ_GEM, 0x3);
 	io_write32(SLCR_TZ_SDIO, 0x3);
 	io_write32(SLCR_TZ_USB, 0x3);
