@@ -55,6 +55,7 @@ register_phys_mem_pgdir(MEM_AREA_IO_NSEC, CONSOLE_UART_BASE,
 register_phys_mem_pgdir(MEM_AREA_IO_SEC, GIC_BASE, CORE_MMU_PGDIR_SIZE);
 register_phys_mem_pgdir(MEM_AREA_IO_SEC, PL310_BASE, CORE_MMU_PGDIR_SIZE);
 register_phys_mem_pgdir(MEM_AREA_IO_SEC, SLCR_BASE, CORE_MMU_PGDIR_SIZE);
+register_phys_mem_pgdir(MEM_AREA_IO_SEC, DEVCFG_BASE, CORE_MMU_PGDIR_SIZE);
 
 static void remap_address_space(void)
 {
@@ -225,6 +226,18 @@ static vaddr_t slcr_get_base(void)
 	return slcr_base;
 }
 
+static vaddr_t devcfg_get_base(void)
+{
+	static vaddr_t devcfg_base;
+
+	if (!devcfg_base)
+		devcfg_base = (vaddr_t)phys_to_virt(DEVCFG_BASE,
+						    MEM_AREA_IO_SEC,
+						    DEVCFG_SIZE);
+
+	return devcfg_base;
+}
+
 #if defined(CFG_ZYNQ7K_LEGACY_PLATFORM_SMC)
 static vaddr_t slcr_access_range[] = {
 	0x004, 0x008,	/* lock, unlock */
@@ -300,12 +313,28 @@ static uint32_t read_pss_idcode(uint32_t *val)
 	return OPTEE_SMC_RETURN_OK;
 }
 
+static uint32_t read_ps_revision(uint32_t *val)
+{
+	vaddr_t devcfg_base = devcfg_get_base();
+	uint32_t mctrl = 0;
+
+	mctrl = io_read32(devcfg_base + DEVCFG_MCTRL_OFFSET);
+
+	*val = (mctrl & DEVCFG_MCTRL_PS_VERSION_MASK) >>
+	       DEVCFG_MCTRL_PS_VERSION_SHIFT;
+
+	return OPTEE_SMC_RETURN_OK;
+}
+
 static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
 				       struct thread_smc_args *args)
 {
 	switch (OPTEE_SMC_FUNC_NUM(args->a0)) {
 	case ZYNQ7K_SMC_FUNCID_READ_PSS_IDCODE:
 		args->a0 = read_pss_idcode(&args->a1);
+		break;
+	case ZYNQ7K_SMC_FUNCID_READ_PS_REVISION:
+		args->a0 = read_ps_revision(&args->a1);
 		break;
 	default:
 		return SM_HANDLER_PENDING_SMC;

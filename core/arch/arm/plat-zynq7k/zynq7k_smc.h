@@ -33,4 +33,29 @@
 			   OPTEE_SMC_OWNER_OEM, \
 			   ZYNQ7K_SMC_FUNCID_READ_PSS_IDCODE)
 
+/*
+ * Read PS Version (Version ID for silicon)
+ *
+ * Call register usage:
+ * a0	SMC Function ID, ZYNQ7K_SMC_READ_PS_REVISION
+ * a1-7	Not used
+ *
+ * Normal return register usage:
+ * a0	OPTEE_SMC_RETURN_OK
+ * a1	PS_VERSION
+ * a2-3	Not used
+ * a4-7	Preserved
+ *
+ * OPTEE_SMC_RETURN_EBADCMD on Invalid input offset:
+ * a0	OPTEE_SMC_RETURN_EBADCMD
+ * a1	Undefined value
+ * a2-3	Not used
+ * a4-7	Preserved
+ */
+#define ZYNQ7K_SMC_FUNCID_READ_PS_REVISION	0x103
+#define ZYNQ7K_SMC_READ_PS_REVISION \
+	OPTEE_SMC_CALL_VAL(OPTEE_SMC_32, OPTEE_SMC_FAST_CALL, \
+			   OPTEE_SMC_OWNER_OEM, \
+			   ZYNQ7K_SMC_FUNCID_READ_PS_REVISION)
+
 #endif /* CORE_ARCH_ARM_PLAT_ZYNQ7K_ZYNQ7K_SMC_H_ */
