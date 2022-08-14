@@ -97,7 +97,7 @@ static struct zynq7k_clk_spec zynq7k_clk_names[] = {
  * stm32mp1_clk last cells follow stm32mp1_clk_on[] ordering.
  */
 static struct clk zynq7k_clk[ARRAY_SIZE(zynq7k_clk_names)];
-static unsigned long zynq7k_ps_clk_freq = 33333333;
+static unsigned long zynq7k_ps_clk_freq;
 static vaddr_t slcr_base;
 
 static unsigned long clk_to_clock_id(struct clk *clk)
@@ -965,11 +965,52 @@ static TEE_Result register_zynq7k_clocks(void)
 	return TEE_SUCCESS;
 }
 
+static TEE_Result get_ps_clk_freq_from_dt(void)
+{
+	int scmi_node = 0;
+	int clk_protocol_node = 0;
+	const struct fdt_property *prop = NULL;
+	int len = 0;
+	const void *fdt = get_external_dt();
+	fdt32_t tmpval = 0;
+
+	if (!fdt)
+		return TEE_ERROR_ITEM_NOT_FOUND;
+
+	scmi_node = fdt_node_offset_by_compatible(fdt, -1, "linaro,scmi-optee");
+	if (!scmi_node)
+		return TEE_ERROR_ITEM_NOT_FOUND;
+
+	clk_protocol_node = fdt_subnode_offset(fdt, scmi_node, "protocol@14");
+	if (!clk_protocol_node)
+		return TEE_ERROR_ITEM_NOT_FOUND;
+
+	prop = fdt_get_property(fdt, clk_protocol_node, "ps-clk-frequency",
+				&len);
+	if (!prop)
+		return TEE_ERROR_ITEM_NOT_FOUND;
+
+	if (len != sizeof(tmpval))
+		return TEE_ERROR_BAD_FORMAT;
+
+	memcpy(&tmpval, prop->data, sizeof(tmpval));
+
+	zynq7k_ps_clk_freq = fdt32_to_cpu(tmpval);
+
+	return TEE_SUCCESS;
+}
+
 static TEE_Result zynq7k_clk_early_init(void)
 {
-	TEE_Result __maybe_unused res = TEE_ERROR_GENERIC;
+	TEE_Result res = TEE_ERROR_GENERIC;
 
 	slcr_base = core_mmu_get_va(SLCR_BASE, MEM_AREA_IO_SEC, SLCR_SIZE);
+
+	res = get_ps_clk_freq_from_dt();
+	if (res) {
+		EMSG("Failed to resolve ps-clk-frequency: %#"PRIx32, res);
+		panic();
+	}
 
 	res = register_zynq7k_clocks();
 	if (res) {
