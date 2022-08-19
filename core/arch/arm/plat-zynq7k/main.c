@@ -435,6 +435,54 @@ static uint32_t write_xadc(uint32_t addr, uint32_t val)
 	return OPTEE_SMC_RETURN_OK;
 }
 
+static bool is_valid_pinctrl_register(uint32_t addr)
+{
+	switch (addr) {
+	case PINCTRL_MIO_PIN_OFFSET(0) ...
+	     PINCTRL_MIO_PIN_OFFSET(PINCTRL_MIO_PIN_COUNT - 1):
+		return (addr & (sizeof(uint32_t) - 1)) == 0;
+	case PINCTRL_MIO_LOOPBACK_OFFSET:
+	case PINCTRL_MIO_MST_TRI0_OFFSET:
+	case PINCTRL_MIO_MST_TRI1_OFFSET:
+	case PINCTRL_SD0_WP_CD_SEL_OFFSET:
+	case PINCTRL_SD1_WP_CD_SEL_OFFSET:
+		return true;
+
+	default:
+		return false;
+	}
+}
+
+static uint32_t read_pinctrl(uint32_t addr, uint32_t *val)
+{
+	vaddr_t slcr_base = slcr_get_base();
+
+	if (!is_valid_pinctrl_register(addr))
+		return OPTEE_SMC_RETURN_EBADADDR;
+
+	*val = io_read32(slcr_base + PINCTRL_BASE_OFFSET + addr);
+
+	return OPTEE_SMC_RETURN_OK;
+}
+
+static uint32_t write_pinctrl(uint32_t addr, uint32_t val)
+{
+	vaddr_t slcr_base = slcr_get_base();
+
+	if (!is_valid_pinctrl_register(addr))
+		return OPTEE_SMC_RETURN_EBADADDR;
+
+	/* Unlock SLCR register access */
+	io_write32(slcr_base + SLCR_UNLOCK_OFFSET, SLCR_UNLOCK_MAGIC);
+
+	io_write32(slcr_base + PINCTRL_BASE_OFFSET + addr, val);
+
+	/* Lock SLCR register access */
+	io_write32(slcr_base + SLCR_LOCK_OFFSET, SLCR_LOCK_MAGIC);
+
+	return OPTEE_SMC_RETURN_OK;
+}
+
 static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
 				       struct thread_smc_args *args)
 {
@@ -459,6 +507,12 @@ static enum sm_handler_ret oem_service(struct sm_ctx *ctx __unused,
 		break;
 	case ZYNQ7K_SMC_FUNCID_XADC_WRITE:
 		args->a0 = write_xadc(args->a1, args->a2);
+		break;
+	case ZYNQ7K_SMC_FUNCID_PINCTRL_READ:
+		args->a0 = read_pinctrl(args->a1, &args->a1);
+		break;
+	case ZYNQ7K_SMC_FUNCID_PINCTRL_WRITE:
+		args->a0 = write_pinctrl(args->a1, args->a2);
 		break;
 	default:
 		return SM_HANDLER_PENDING_SMC;
