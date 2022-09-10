@@ -63,3 +63,13 @@ $(call force,CFG_SCMI_MSG_CLOCK,y)
 endif
 # $(call force,CFG_SCMI_MSG_RESET_DOMAIN,y)
 endif
+
+# Enable System Wathcdog Timer driver
+CFG_CDNS_WDT ?= y
+
+ifeq ($(CFG_CDNS_WDT),y)
+$(call force,CFG_WDT,y)
+$(call force,CFG_WDT_SM_HANDLER,y)
+# Use default watchdog handler ID
+$(call force,CFG_WDT_SM_HANDLER_ID,0x82003D06)
+endif
