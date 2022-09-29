@@ -10,6 +10,26 @@
 
 #ifdef LTC_CTR_MODE
 
+static void s_ctr_increment_counter(symmetric_CTR *ctr)
+{
+	int x;
+
+	if (ctr->mode == CTR_COUNTER_LITTLE_ENDIAN) {
+		for (x = 0; x < ctr->ctrlen; x++) {
+			ctr->ctr[x] = (ctr->ctr[x] + 1) & 0xff;
+			if (ctr->ctr[x])
+				return;
+		}
+	} else {
+		for (x = ctr->ecb.blocklen - 1; x >= ctr->ctrlen; x--) {
+			ctr->ctr[x] = (ctr->ctr[x] + 1) & 0xff;
+			if (ctr->ctr[x]) {
+				return;
+			}
+		}
+	}
+}
+
 /**
   CTR encrypt software implementation
   @param pt     Plaintext
@@ -20,31 +40,15 @@
 */
 static int s_ctr_encrypt(const unsigned char *pt, unsigned char *ct, unsigned long len, symmetric_CTR *ctr)
 {
-   int x, err;
+   int err;
+#ifdef LTC_FAST
+   int x;
+#endif
 
    while (len) {
       /* is the pad empty? */
       if (ctr->padlen == ctr->ecb.blocklen) {
-         /* increment counter */
-         if (ctr->mode == CTR_COUNTER_LITTLE_ENDIAN) {
-            /* little-endian */
-            for (x = 0; x < ctr->ctrlen; x++) {
-               ctr->ctr[x] = (ctr->ctr[x] + (unsigned char)1) & (unsigned char)255;
-               if (ctr->ctr[x] != (unsigned char)0) {
-                  break;
-               }
-            }
-         } else {
-            /* big-endian */
-            for (x = ctr->ecb.blocklen-1; x >= ctr->ctrlen; x--) {
-               ctr->ctr[x] = (ctr->ctr[x] + (unsigned char)1) & (unsigned char)255;
-               if (ctr->ctr[x] != (unsigned char)0) {
-                  break;
-               }
-            }
-         }
-
-         /* encrypt it */
+         /* encrypt counter into pad */
          if ((err = ecb_encrypt_block(ctr->ctr, ctr->pad, &ctr->ecb)) != CRYPT_OK) {
             return err;
          }
@@ -59,11 +63,17 @@ static int s_ctr_encrypt(const unsigned char *pt, unsigned char *ct, unsigned lo
        ct         += ctr->ecb.blocklen;
        len        -= ctr->ecb.blocklen;
        ctr->padlen = ctr->ecb.blocklen;
+       s_ctr_increment_counter(ctr);
        continue;
       }
 #endif
       *ct++ = *pt++ ^ ctr->pad[ctr->padlen++];
       --len;
+
+      /* done with one full block? if so, set counter for next block. */
+      if (ctr->padlen == ctr->ecb.blocklen) {
+         s_ctr_increment_counter(ctr);
+      }
    }
    return CRYPT_OK;
 }
@@ -78,7 +88,8 @@ static int s_ctr_encrypt(const unsigned char *pt, unsigned char *ct, unsigned lo
 */
 int ctr_encrypt(const unsigned char *pt, unsigned char *ct, unsigned long len, symmetric_CTR *ctr)
 {
-   int err, fr;
+   unsigned long incr;
+   int err;
 
    LTC_ARGCHK(pt != NULL || len == 0);
    LTC_ARGCHK(ct != NULL);
@@ -100,25 +111,29 @@ int ctr_encrypt(const unsigned char *pt, unsigned char *ct, unsigned long len, s
    }
 #endif
 
-   /* handle acceleration only if pad is empty, accelerator is present and length is >= a block size */
-   if ((cipher_descriptor[ctr->ecb.cipher]->accel_ctr_encrypt != NULL) && (len >= (unsigned long)ctr->ecb.blocklen)) {
-     if (ctr->padlen < ctr->ecb.blocklen) {
-       fr = ctr->ecb.blocklen - ctr->padlen;
-       if ((err = s_ctr_encrypt(pt, ct, fr, ctr)) != CRYPT_OK) {
-          return err;
-       }
-       pt += fr;
-       ct += fr;
-       len -= fr;
-     }
-
-     if (len >= (unsigned long)ctr->ecb.blocklen) {
+   if (cipher_descriptor[ctr->ecb.cipher]->accel_ctr_encrypt != NULL ) {
+     /* handle acceleration only if not in the middle of a block, accelerator is present and length is >= a block size */
+     if ((ctr->padlen == 0 || ctr->padlen == ctr->ecb.blocklen) && len >= (unsigned long)ctr->ecb.blocklen) {
        if ((err = cipher_descriptor[ctr->ecb.cipher]->accel_ctr_encrypt(pt, ct, len/ctr->ecb.blocklen, ctr->ctr, ctr->mode, &ctr->ecb.key)) != CRYPT_OK) {
-          return err;
+         return err;
        }
        pt += (len / ctr->ecb.blocklen) * ctr->ecb.blocklen;
        ct += (len / ctr->ecb.blocklen) * ctr->ecb.blocklen;
        len %= ctr->ecb.blocklen;
+       /* counter was changed by accelerator so mark pad empty (will need updating in s_ctr_encrypt()) */
+       ctr->padlen = ctr->ecb.blocklen;
+     }
+
+     /* try to re-synchronize on a block boundary for maximum use of acceleration */
+     incr = ctr->ecb.blocklen - ctr->padlen;
+     if (len >= incr + (unsigned long)ctr->ecb.blocklen) {
+       if ((err = s_ctr_encrypt(pt, ct, incr, ctr)) != CRYPT_OK) {
+         return err;
+       }
+       pt += incr;
+       ct += incr;
+       len -= incr;
+       return ctr_encrypt(pt, ct, len, ctr);
      }
    }
 
