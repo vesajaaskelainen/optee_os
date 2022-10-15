@@ -64,6 +64,9 @@ endif
 # $(call force,CFG_SCMI_MSG_RESET_DOMAIN,y)
 endif
 
+# By default disable HUK driver as it needs vendor implementation
+CFG_ZYNQ7K_HUK ?= n
+
 # Enable System Wathcdog Timer driver
 CFG_CDNS_WDT ?= y
 
