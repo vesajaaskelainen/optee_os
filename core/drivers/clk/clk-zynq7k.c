@@ -964,13 +964,293 @@ static TEE_Result clk_op_set_rate(struct clk *clk __unused,
 	return TEE_SUCCESS;
 }
 
-static TEE_Result clk_op_enable(struct clk *clk __unused)
+static TEE_Result zynq7k_set_hw_per_clk_enable(unsigned long clock_id,
+					       bool enable)
 {
+	int instance = 0;
+	vaddr_t clk_ctrl_addr = 0;
+	uint32_t clk_ctrl = 0;
+
+	switch (clock_id) {
+	case smc_clk:
+		clk_ctrl_addr = slcr_base + SMC_CLK_CTRL_OFFSET;
+		break;
+	case lqspi_clk:
+		clk_ctrl_addr = slcr_base + LQSPI_CLK_CTRL_OFFSET;
+		break;
+	case sdio0_clk:
+		clk_ctrl_addr = slcr_base + SDIO_CLK_CTRL_OFFSET;
+		break;
+	case sdio1_clk:
+		clk_ctrl_addr = slcr_base + SDIO_CLK_CTRL_OFFSET;
+		instance = 1;
+		break;
+	case uart0_clk:
+		clk_ctrl_addr = slcr_base + UART_CLK_CTRL_OFFSET;
+		break;
+	case uart1_clk:
+		clk_ctrl_addr = slcr_base + UART_CLK_CTRL_OFFSET;
+		instance = 1;
+		break;
+	case spi0_clk:
+		clk_ctrl_addr = slcr_base + SPI_CLK_CTRL_OFFSET;
+		break;
+	case spi1_clk:
+		clk_ctrl_addr = slcr_base + SPI_CLK_CTRL_OFFSET;
+		instance = 1;
+		break;
+	case can0_clk:
+		clk_ctrl_addr = slcr_base + CAN_CLK_CTRL_OFFSET;
+		break;
+	case can1_clk:
+		clk_ctrl_addr = slcr_base + CAN_CLK_CTRL_OFFSET;
+		instance = 1;
+		break;
+	case gem0_clk:
+		clk_ctrl_addr = slcr_base + GEM0_CLK_CTRL_OFFSET;
+		break;
+	case gem1_clk:
+		clk_ctrl_addr = slcr_base + GEM1_CLK_CTRL_OFFSET;
+		break;
+	case pcap_clk:
+		clk_ctrl_addr = slcr_base + PCAP_CLK_CTRL_OFFSET;
+		break;
+	default:
+		return TEE_ERROR_NOT_IMPLEMENTED;
+	}
+
+	/* Unlock SLCR register access */
+	io_write32(slcr_base + SLCR_UNLOCK_OFFSET, SLCR_UNLOCK_MAGIC);
+
+	clk_ctrl = io_read32(clk_ctrl_addr);
+
+	if (enable) {
+		if (instance == 0)
+			clk_ctrl |= PERIPH_CLK_CTRL_CLKACT0;
+		else
+			clk_ctrl |= PERIPH_CLK_CTRL_CLKACT1;
+	} else {
+		if (instance == 0)
+			clk_ctrl &= ~PERIPH_CLK_CTRL_CLKACT0;
+		else
+			clk_ctrl &= ~PERIPH_CLK_CTRL_CLKACT1;
+	}
+
+	io_write32(clk_ctrl_addr, clk_ctrl);
+
+	/* Lock SLCR register access */
+	io_write32(slcr_base + SLCR_LOCK_OFFSET, SLCR_LOCK_MAGIC);
+
 	return TEE_SUCCESS;
 }
 
-static void clk_op_disable(struct clk *clk __unused)
+static TEE_Result zynq7k_set_hw_aper_clk_enable(unsigned long clock_id,
+						bool enable)
 {
+	uint32_t clk_ctrl = 0;
+	uint32_t enable_mask = 0;
+
+	switch (clock_id) {
+	case dma_clk:
+		enable_mask = APER_CLK_DMA_CPU_2XCLKACT;
+		break;
+	case usb0_aper_clk:
+		enable_mask = APER_CLK_USB0_CPU_1XCLKACT;
+		break;
+	case usb1_aper_clk:
+		enable_mask = APER_CLK_USB1_CPU_1XCLKACT;
+		break;
+	case gem0_aper_clk:
+		enable_mask = APER_CLK_GEM0_CPU_1XCLKACT;
+		break;
+	case gem1_aper_clk:
+		enable_mask = APER_CLK_GEM1_CPU_1XCLKACT;
+		break;
+	case sdio0_aper_clk:
+		enable_mask = APER_CLK_SDI0_CPU_1XCLKACT;
+		break;
+	case sdio1_aper_clk:
+		enable_mask = APER_CLK_SDI1_CPU_1XCLKACT;
+		break;
+	case spi0_aper_clk:
+		enable_mask = APER_CLK_SPI0_CPU_1XCLKACT;
+		break;
+	case spi1_aper_clk:
+		enable_mask = APER_CLK_SPI1_CPU_1XCLKACT;
+		break;
+	case can0_aper_clk:
+		enable_mask = APER_CLK_CAN0_CPU_1XCLKACT;
+		break;
+	case can1_aper_clk:
+		enable_mask = APER_CLK_CAN1_CPU_1XCLKACT;
+		break;
+	case i2c0_aper_clk:
+		enable_mask = APER_CLK_I2C0_CPU_1XCLKACT;
+		break;
+	case i2c1_aper_clk:
+		enable_mask = APER_CLK_I2C1_CPU_1XCLKACT;
+		break;
+	case uart0_aper_clk:
+		enable_mask = APER_CLK_UART0_CPU_1XCLKACT;
+		break;
+	case uart1_aper_clk:
+		enable_mask = APER_CLK_UART1_CPU_1XCLKACT;
+		break;
+	case gpio_aper_clk:
+		enable_mask = APER_CLK_GPIO_CPU_1XCLKACT;
+		break;
+	case lqspi_aper_clk:
+		enable_mask = APER_CLK_LQSPI_CPU_1XCLKACT;
+		break;
+	case smc_aper_clk:
+		enable_mask = APER_CLK_SMC_CPU_1XCLKACT;
+		break;
+	default:
+		return TEE_ERROR_NOT_IMPLEMENTED;
+	}
+
+	/* Unlock SLCR register access */
+	io_write32(slcr_base + SLCR_UNLOCK_OFFSET, SLCR_UNLOCK_MAGIC);
+
+	clk_ctrl = io_read32(slcr_base + APER_CLK_CTRL_OFFSET);
+
+	if (enable)
+		clk_ctrl |= enable_mask;
+	else
+		clk_ctrl &= ~enable_mask;
+
+	io_write32(slcr_base + APER_CLK_CTRL_OFFSET, clk_ctrl);
+
+	/* Lock SLCR register access */
+	io_write32(slcr_base + SLCR_LOCK_OFFSET, SLCR_LOCK_MAGIC);
+
+	return TEE_SUCCESS;
+}
+
+static TEE_Result zynq7k_set_hw_fclk_enable(unsigned long clock_id,
+					    bool enable)
+{
+	vaddr_t thr_cnt_addr = 0;
+	uint32_t thr_cnt = 0;
+
+	switch (clock_id) {
+	case fclk0_clk:
+		thr_cnt_addr = slcr_base + FPGA0_THR_CNT_OFFSET;
+		break;
+	case fclk1_clk:
+		thr_cnt_addr = slcr_base + FPGA1_THR_CNT_OFFSET;
+		break;
+	case fclk2_clk:
+		thr_cnt_addr = slcr_base + FPGA2_THR_CNT_OFFSET;
+		break;
+	case fclk3_clk:
+		thr_cnt_addr = slcr_base + FPGA3_THR_CNT_OFFSET;
+		break;
+	default:
+		return TEE_ERROR_NOT_IMPLEMENTED;
+	}
+
+	/* Unlock SLCR register access */
+	io_write32(slcr_base + SLCR_UNLOCK_OFFSET, SLCR_UNLOCK_MAGIC);
+
+	if (!enable)
+		thr_cnt |= 0x0001 << FPGA_THR_CNT_LAST_CNT_SHIFT;
+
+	io_write32(thr_cnt_addr, thr_cnt);
+
+	/* Lock SLCR register access */
+	io_write32(slcr_base + SLCR_LOCK_OFFSET, SLCR_LOCK_MAGIC);
+
+	return TEE_SUCCESS;
+}
+
+static TEE_Result zynq7k_set_hw_clk_enable(struct clk *clk, bool enable)
+{
+	unsigned long clock_id = clk_to_clock_id(clk);
+
+	switch (clock_id) {
+	case armpll_clk:
+	case ddrpll_clk:
+	case iopll_clk:
+	case cpu_6or4x_clk:
+	case cpu_3or2x_clk:
+	case cpu_2x_clk:
+	case cpu_1x_clk:
+	case ddr2x_clk:
+	case ddr3x_clk:
+	case dci_clk:
+		/* Not implemented yet */
+		break;
+	case fclk0_clk:
+	case fclk1_clk:
+	case fclk2_clk:
+	case fclk3_clk:
+		return zynq7k_set_hw_fclk_enable(clock_id, enable);
+	case smc_clk:
+	case lqspi_clk:
+	case sdio0_clk:
+	case sdio1_clk:
+	case uart0_clk:
+	case uart1_clk:
+	case spi0_clk:
+	case spi1_clk:
+	case can0_clk:
+	case can1_clk:
+	case gem0_clk:
+	case gem1_clk:
+	case pcap_clk:
+		return zynq7k_set_hw_per_clk_enable(clock_id, enable);
+	case dma_clk:
+	case usb0_aper_clk:
+	case usb1_aper_clk:
+	case gem0_aper_clk:
+	case gem1_aper_clk:
+	case sdio0_aper_clk:
+	case sdio1_aper_clk:
+	case spi0_aper_clk:
+	case spi1_aper_clk:
+	case can0_aper_clk:
+	case can1_aper_clk:
+	case i2c0_aper_clk:
+	case i2c1_aper_clk:
+	case uart0_aper_clk:
+	case uart1_aper_clk:
+	case gpio_aper_clk:
+	case lqspi_aper_clk:
+	case smc_aper_clk:
+		return zynq7k_set_hw_aper_clk_enable(clock_id, enable);
+	case swdt_clk:
+	case dbg_trc_clk:
+	case dbg_apb_clk:
+		break;
+	default:
+		/* just return failure until implemented */
+		break;
+	}
+
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+static TEE_Result clk_op_enable(struct clk *clk)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	res = zynq7k_set_hw_clk_enable(clk, true);
+
+	if (res != TEE_SUCCESS)
+		EMSG("Failed to enable clock (%s): res=%d", clk->name, res);
+
+	return res;
+}
+
+static void clk_op_disable(struct clk *clk)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	res = zynq7k_set_hw_clk_enable(clk, false);
+
+	if (res != TEE_SUCCESS)
+		EMSG("Failed to disable clock (%s): res=%d", clk->name, res);
 }
 
 const struct clk_ops zynq7k_clk_ops = {
