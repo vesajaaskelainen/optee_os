@@ -318,6 +318,41 @@ static bool zynq7k_is_hw_aper_clk_enabled(unsigned long clock_id)
 	return !!(clk_ctrl & enable_mask);
 }
 
+static bool zynq7k_is_hw_fclk_enabled(unsigned long clock_id)
+{
+	vaddr_t thr_cnt_addr = 0;
+	uint32_t thr_cnt = 0;
+	uint32_t last_cnt = 0;
+
+	switch (clock_id) {
+	case fclk0_clk:
+		thr_cnt_addr = slcr_base + FPGA0_THR_CNT_OFFSET;
+		break;
+	case fclk1_clk:
+		thr_cnt_addr = slcr_base + FPGA1_THR_CNT_OFFSET;
+		break;
+	case fclk2_clk:
+		thr_cnt_addr = slcr_base + FPGA2_THR_CNT_OFFSET;
+		break;
+	case fclk3_clk:
+		thr_cnt_addr = slcr_base + FPGA3_THR_CNT_OFFSET;
+		break;
+	default:
+		/* invalid case */
+		panic(0);
+		return 0;
+	}
+
+	thr_cnt = io_read32(thr_cnt_addr);
+
+	/* LAST_CNT = 0 indicates that clock is running */
+	last_cnt = thr_cnt & FPGA_THR_CNT_LAST_CNT_MASK;
+	if (last_cnt)
+		return false;
+
+	return true;
+}
+
 static bool zynq7k_is_hw_dbg_clk_enabled(unsigned long clock_id)
 {
 	uint32_t clk_ctrl = 0;
@@ -363,8 +398,7 @@ static bool zynq7k_is_hw_clk_enabled(struct clk *clk)
 	case fclk1_clk:
 	case fclk2_clk:
 	case fclk3_clk:
-		/* From where do we get these ? */
-		break;
+		return zynq7k_is_hw_fclk_enabled(clock_id);
 	case smc_clk:
 	case lqspi_clk:
 	case sdio0_clk:
@@ -561,6 +595,9 @@ static unsigned long zynq7k_get_fpga_clk(unsigned long clock_id)
 	unsigned long base_freq = 0;
 	uint32_t srcsel = 0;
 	uint32_t divisor = 0;
+
+	if (!zynq7k_is_hw_fclk_enabled(clock_id))
+		return 0;
 
 	switch (clock_id) {
 	case fclk0_clk:
