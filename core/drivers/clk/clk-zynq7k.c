@@ -98,6 +98,7 @@ static struct zynq7k_clk_spec zynq7k_clk_names[] = {
  */
 static struct clk zynq7k_clk[ARRAY_SIZE(zynq7k_clk_names)];
 static unsigned long zynq7k_ps_clk_freq;
+static unsigned long zynq7k_fclk_enable;
 static vaddr_t slcr_base;
 
 static unsigned long clk_to_clock_id(struct clk *clk)
@@ -1260,6 +1261,26 @@ const struct clk_ops zynq7k_clk_ops = {
 	.get_rate = clk_op_get_rate,
 };
 
+static TEE_Result update_fclk_enable_from_dt(void)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+	struct clk *clk = NULL;
+	size_t i = 0;
+
+	for (i = 0; i < 4; i++) {
+		clk = zynq7k_clk + fclk0_clk + i;
+
+		res = zynq7k_set_hw_clk_enable(clk,
+					       zynq7k_fclk_enable & BIT(i));
+		if (res)
+			return res;
+
+		refcount_set(&clk->enabled_count, zynq7k_fclk_enable & BIT(i));
+	}
+
+	return TEE_SUCCESS;
+}
+
 static TEE_Result register_zynq7k_clocks(void)
 {
 	TEE_Result res = TEE_ERROR_GENERIC;
@@ -1279,7 +1300,7 @@ static TEE_Result register_zynq7k_clocks(void)
 			return res;
 	}
 
-	return TEE_SUCCESS;
+	return update_fclk_enable_from_dt();
 }
 
 unsigned long plat_get_freq(void)
@@ -1289,7 +1310,7 @@ unsigned long plat_get_freq(void)
 	return zynq7k_get_cpu_clk(cpu_6or4x_clk);
 }
 
-static TEE_Result get_ps_clk_freq_from_dt(void)
+static TEE_Result zynq7k_clk_early_parse_fdt(void)
 {
 	int scmi_node = 0;
 	int clk_protocol_node = 0;
@@ -1321,6 +1342,17 @@ static TEE_Result get_ps_clk_freq_from_dt(void)
 
 	zynq7k_ps_clk_freq = fdt32_to_cpu(tmpval);
 
+	/* Check for optional fclk-enable property */
+	prop = fdt_get_property(fdt, clk_protocol_node, "fclk-enable", &len);
+	if (prop) {
+		if (len != sizeof(tmpval))
+			return TEE_ERROR_BAD_FORMAT;
+
+		memcpy(&tmpval, prop->data, sizeof(tmpval));
+
+		zynq7k_fclk_enable = fdt32_to_cpu(tmpval);
+	}
+
 	return TEE_SUCCESS;
 }
 
@@ -1330,7 +1362,7 @@ static TEE_Result zynq7k_clk_early_init(void)
 
 	slcr_base = core_mmu_get_va(SLCR_BASE, MEM_AREA_IO_SEC, SLCR_SIZE);
 
-	res = get_ps_clk_freq_from_dt();
+	res = zynq7k_clk_early_parse_fdt();
 	if (res) {
 		EMSG("Failed to resolve ps-clk-frequency: %#"PRIx32, res);
 		panic();
