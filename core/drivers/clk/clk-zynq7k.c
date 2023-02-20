@@ -318,7 +318,7 @@ static bool zynq7k_is_hw_aper_clk_enabled(unsigned long clock_id)
 	return !!(clk_ctrl & enable_mask);
 }
 
-static bool zynq7k_is_hw_dbg_clk(unsigned long clock_id)
+static bool zynq7k_is_hw_dbg_clk_enabled(unsigned long clock_id)
 {
 	uint32_t clk_ctrl = 0;
 
@@ -402,7 +402,7 @@ static bool zynq7k_is_hw_clk_enabled(struct clk *clk)
 		return zynq7k_is_hw_cpu_clk_enabled(cpu_1x_clk);
 	case dbg_trc_clk:
 	case dbg_apb_clk:
-		return zynq7k_is_hw_dbg_clk(clock_id);
+		return zynq7k_is_hw_dbg_clk_enabled(clock_id);
 	default:
 		/* just return false until implemented */
 		break;
