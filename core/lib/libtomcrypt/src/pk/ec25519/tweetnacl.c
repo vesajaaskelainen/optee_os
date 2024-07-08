@@ -51,7 +51,7 @@ sv set25519(gf r, const gf a)
 sv car25519(gf o)
 {
   int i;
-  i64 c;
+  u64 c;
   FOR(i,16) {
     o[i]+=GF25519_RADIX;
     c=o[i]>>16;
@@ -113,7 +113,7 @@ static u8 par25519(const gf a)
 sv unpack25519(gf o, const u8 *n)
 {
   int i;
-  FOR(i,16) o[i]=n[2*i]+((i64)n[2*i+1]<<8);
+  FOR(i,16) o[i]=n[2*i]+((u64)n[2*i+1]<<8);
   o[15]&=0x7fff;
 }
 
@@ -363,7 +363,8 @@ static int is_canonical_s(const u8 s[32])
 
 sv modL(u8 *r,i64 x[64])
 {
-  i64 carry,i,j;
+  i64 i,j;
+  u64 carry;
   for (i = 63;i >= 32;--i) {
     carry = 0;
     for (j = i - 32;j < i - 12;++j) {
