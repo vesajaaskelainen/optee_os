@@ -148,6 +148,16 @@ static TEE_Result set_rmem_param(const struct optee_msg_param_rmem *rmem,
 	uint64_t shm_ref = READ_ONCE(rmem->shm_ref);
 	size_t sz = READ_ONCE(rmem->size);
 
+	/*
+	 * Handle NULL memory reference
+	 */
+	if (!shm_ref) {
+		mem->mobj = NULL;
+		mem->offs = 0;
+		mem->size = 0;
+		return TEE_SUCCESS;
+	}
+
 	mem->mobj = mobj_reg_shm_get_by_cookie(shm_ref);
 	if (!mem->mobj)
 		return TEE_ERROR_BAD_PARAMETERS;
