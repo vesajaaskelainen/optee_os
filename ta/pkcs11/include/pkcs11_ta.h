@@ -1433,6 +1433,7 @@ enum pkcs11_mechanism_id {
 	PKCS11_CKM_POLY1305_KEY_GEN		= 0x01227,
 	PKCS11_CKM_POLY1305			= 0x01228,
 	PKCS11_CKM_CHACHA20_POLY1305		= 0x04021,
+	PKCS11_CKM_HKDF_DERIVE			= 0x0402a,
 	/*
 	 * Vendor extensions below.
 	 * PKCS11 added IDs for operation not related to a CK mechanism ID
@@ -1459,6 +1460,16 @@ enum pkcs11_pbkdf2_prf {
 
 enum pkcs11_pbkdf2_salt_source {
 	PKCS11_CKZ_SALT_SPECIFIED			= 0x00000001,
+};
+
+/*
+ * Valid values for HKDF source selectors
+ * PKCS11_CKF_HKDF_SALT_<x> reflects CryptoKi client API IDs CKF_HKDF_SALT_<x>.
+ */
+enum pkcs11_hkdf_salt_type {
+	PKCS11_CKF_HKDF_SALT_NULL		= 0x00000001,
+	PKCS11_CKF_HKDF_SALT_DATA		= 0x00000002,
+	PKCS11_CKF_HKDF_SALT_KEY		= 0x00000004,
 };
 
 /*
