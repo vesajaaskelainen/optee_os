@@ -45,3 +45,4 @@ srcs-$(CFG_CRYPTO_XTS) += sm4-xts.c
 endif
 
 srcs-$(CFG_CRYPTO_MLKEM) += mlkem.c
+srcs-$(CFG_CRYPTO_MLDSA) += mldsa.c
