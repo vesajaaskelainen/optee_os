@@ -22,6 +22,7 @@
 #ifndef __CRYPTO_CRYPTO_H
 #define __CRYPTO_CRYPTO_H
 
+#include <crypto/crypto_pqc.h>
 #include <tee/tee_obj.h>
 #include <tee_api_types.h>
 
