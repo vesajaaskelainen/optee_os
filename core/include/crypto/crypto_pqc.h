@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Post-quantum asymmetric primitives: ML-KEM (FIPS 203).
+ * Post-quantum asymmetric primitives: ML-KEM (FIPS 203) and ML-DSA
+ * (FIPS 204).
  *
  * Parameter sets are identified the same way as the key size of the
  * corresponding GlobalPlatform object types (TEE Internal Core API v1.4):
  *   ML-KEM: 512, 768, 1024
+ *   ML-DSA: 44, 65, 87
  *
  * Key material is held in byte buffers sized for the parameter set by the
  * alloc functions. A private key may carry its FIPS 203/204 seed (the
@@ -91,5 +93,90 @@ TEE_Result crypto_acipher_mlkem_encaps(struct mlkem_public_key *key,
 TEE_Result crypto_acipher_mlkem_decaps(struct mlkem_keypair *key,
 				       const uint8_t *ct, size_t ct_len,
 				       uint8_t ss[MLKEM_SHARED_SECRET_SIZE]);
+
+/* ML-DSA, FIPS 204 */
+
+#define MLDSA_SEED_SIZE		32	/* xi */
+#define MLDSA_MU_SIZE		64
+#define MLDSA_CTX_MAX_SIZE	255
+
+struct mldsa_keypair {
+	uint32_t param_set;
+	struct pqc_buf seed;	/* xi, valid if has_seed */
+	bool has_seed;
+	struct pqc_buf sk;	/* private key (expanded encoding) */
+	struct pqc_buf pk;	/* public key */
+};
+
+struct mldsa_public_key {
+	uint32_t param_set;
+	struct pqc_buf pk;
+};
+
+/* Pre-hash function for HashML-DSA, FIPS 204 §5.4 */
+enum mldsa_prehash {
+	MLDSA_PREHASH_NONE = 0,		/* pure ML-DSA */
+	MLDSA_PREHASH_SHA224,
+	MLDSA_PREHASH_SHA256,
+	MLDSA_PREHASH_SHA384,
+	MLDSA_PREHASH_SHA512,
+	MLDSA_PREHASH_SHA512_224,
+	MLDSA_PREHASH_SHA512_256,
+	MLDSA_PREHASH_SHA3_224,
+	MLDSA_PREHASH_SHA3_256,
+	MLDSA_PREHASH_SHA3_384,
+	MLDSA_PREHASH_SHA3_512,
+	MLDSA_PREHASH_SHAKE128,		/* 256-bit output */
+	MLDSA_PREHASH_SHAKE256,		/* 512-bit output */
+};
+
+struct mldsa_sign_params {
+	const uint8_t *ctx;	/* context string, up to 255 bytes */
+	size_t ctx_len;
+	enum mldsa_prehash prehash;
+	/*
+	 * The message is the 64-byte mu (FIPS 204 Algorithm 7 line 6)
+	 * computed by the caller. Not combinable with ctx or prehash.
+	 */
+	bool external_mu;
+	/* Deterministic variant (rnd = 0) instead of hedged signing */
+	bool deterministic;
+};
+
+/* Sizes in bytes, 0 for an unsupported parameter set */
+size_t crypto_mldsa_pk_size(uint32_t param_set);
+size_t crypto_mldsa_sk_size(uint32_t param_set);
+size_t crypto_mldsa_sig_size(uint32_t param_set);
+
+TEE_Result crypto_acipher_alloc_mldsa_keypair(struct mldsa_keypair *key,
+					      uint32_t param_set);
+TEE_Result crypto_acipher_alloc_mldsa_public_key(struct mldsa_public_key *key,
+						 uint32_t param_set);
+void crypto_acipher_free_mldsa_keypair(struct mldsa_keypair *key);
+void crypto_acipher_free_mldsa_public_key(struct mldsa_public_key *key);
+
+/* Draw a fresh seed from crypto_rng_read() and expand it */
+TEE_Result crypto_acipher_gen_mldsa_key(struct mldsa_keypair *key);
+/* Expand key->seed into key->sk and key->pk (ML-DSA.KeyGen_internal) */
+TEE_Result crypto_acipher_mldsa_key_from_seed(struct mldsa_keypair *key);
+/* Validate an imported key pair: key->pk must be derivable from key->sk */
+TEE_Result crypto_acipher_mldsa_check_keypair(struct mldsa_keypair *key);
+/* Compute key->pk from key->sk, with the checks of the function above */
+TEE_Result crypto_acipher_mldsa_derive_public_key(struct mldsa_keypair *key);
+
+/*
+ * @msg is the message, or for HashML-DSA the digest of the message, or
+ * with external_mu the 64-byte mu. @sig_len is in: buffer size, out:
+ * signature size.
+ */
+TEE_Result crypto_acipher_mldsa_sign(struct mldsa_keypair *key,
+				     const struct mldsa_sign_params *params,
+				     const uint8_t *msg, size_t msg_len,
+				     uint8_t *sig, size_t *sig_len);
+/* Returns TEE_ERROR_SIGNATURE_INVALID if the signature does not verify */
+TEE_Result crypto_acipher_mldsa_verify(struct mldsa_public_key *key,
+				       const struct mldsa_sign_params *params,
+				       const uint8_t *msg, size_t msg_len,
+				       const uint8_t *sig, size_t sig_len);
 
 #endif /* __CRYPTO_CRYPTO_PQC_H */
