@@ -82,6 +82,15 @@ CFG_CRYPTO_MLKEM ?= n
 # Pairwise consistency test on generated key pairs (FIPS 140-3 IG 10.3.A).
 # Roughly doubles the cost of key generation.
 CFG_CRYPTO_MLKEM_KEYGEN_PCT ?= y
+# ML-DSA (FIPS 204), implemented with the vendored PQ Code Package library
+# core/lib/mldsa-native, independently of CFG_CRYPTOLIB_NAME.
+CFG_CRYPTO_MLDSA ?= n
+# Pairwise consistency test on generated key pairs (FIPS 140-3 IG 10.3.A).
+# Roughly doubles the cost of key generation.
+CFG_CRYPTO_MLDSA_KEYGEN_PCT ?= y
+# Trade ML-DSA speed for memory: ML-DSA-87 signing needs ~14 KiB of core
+# heap instead of ~105 KiB.
+CFG_CRYPTO_MLDSA_REDUCE_RAM ?= y
 
 # Authenticated encryption
 CFG_CRYPTO_CCM ?= y

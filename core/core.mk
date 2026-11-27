@@ -196,6 +196,12 @@ libdir = core/lib/mlkem-native
 include mk/lib.mk
 endif
 
+ifeq ($(CFG_CRYPTO_MLDSA),y)
+libname = mldsa
+libdir = core/lib/mldsa-native
+include mk/lib.mk
+endif
+
 #
 # Do main source
 #
