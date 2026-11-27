@@ -190,6 +190,12 @@ libdir = core/lib/qcbor
 include mk/lib.mk
 endif
 
+ifeq ($(CFG_CRYPTO_MLKEM),y)
+libname = mlkem
+libdir = core/lib/mlkem-native
+include mk/lib.mk
+endif
+
 #
 # Do main source
 #

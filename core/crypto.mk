@@ -75,6 +75,13 @@ CFG_CRYPTO_ED25519 ?= y
 CFG_CRYPTO_X25519 ?= y
 CFG_CRYPTO_X448 ?= y
 CFG_CRYPTO_ED448 ?= y
+# Post-quantum: ML-KEM (FIPS 203), implemented with the vendored PQ Code
+# Package library core/lib/mlkem-native, independently of
+# CFG_CRYPTOLIB_NAME.
+CFG_CRYPTO_MLKEM ?= n
+# Pairwise consistency test on generated key pairs (FIPS 140-3 IG 10.3.A).
+# Roughly doubles the cost of key generation.
+CFG_CRYPTO_MLKEM_KEYGEN_PCT ?= y
 
 # Authenticated encryption
 CFG_CRYPTO_CCM ?= y
