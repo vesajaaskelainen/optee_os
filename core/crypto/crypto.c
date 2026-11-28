@@ -1019,6 +1019,87 @@ crypto_acipher_ed448_verify(const struct ed448_public_key *key __unused,
 }
 #endif
 
+#if !defined(CFG_CRYPTO_MLDSA)
+size_t crypto_mldsa_pk_size(uint32_t param_set __unused)
+{
+	return 0;
+}
+
+size_t crypto_mldsa_sk_size(uint32_t param_set __unused)
+{
+	return 0;
+}
+
+size_t crypto_mldsa_sig_size(uint32_t param_set __unused)
+{
+	return 0;
+}
+
+TEE_Result crypto_acipher_alloc_mldsa_keypair(struct mldsa_keypair *key
+								__unused,
+					      uint32_t param_set __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_acipher_alloc_mldsa_public_key(struct mldsa_public_key *key __unused,
+				      uint32_t param_set __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+void crypto_acipher_free_mldsa_keypair(struct mldsa_keypair *key __unused)
+{
+}
+
+void crypto_acipher_free_mldsa_public_key(struct mldsa_public_key *key
+								__unused)
+{
+}
+
+TEE_Result crypto_acipher_gen_mldsa_key(struct mldsa_keypair *key __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result crypto_acipher_mldsa_key_from_seed(struct mldsa_keypair *key
+								__unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result crypto_acipher_mldsa_check_keypair(struct mldsa_keypair *key
+								__unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result crypto_acipher_mldsa_derive_public_key(struct mldsa_keypair *key
+								__unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_acipher_mldsa_sign(struct mldsa_keypair *key __unused,
+			  const struct mldsa_sign_params *params __unused,
+			  const uint8_t *msg __unused, size_t msg_len __unused,
+			  uint8_t *sig __unused, size_t *sig_len __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_acipher_mldsa_verify(struct mldsa_public_key *key __unused,
+			    const struct mldsa_sign_params *params __unused,
+			    const uint8_t *msg __unused, size_t msg_len __unused,
+			    const uint8_t *sig __unused, size_t sig_len __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+#endif
+
 __weak TEE_Result crypto_storage_obj_del(struct tee_obj *obj __unused)
 {
 	return TEE_ERROR_NOT_IMPLEMENTED;
