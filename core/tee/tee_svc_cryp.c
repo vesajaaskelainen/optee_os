@@ -95,7 +95,14 @@ struct tee_cryp_obj_secret {
     /* Convert to/from curve25519 attribute depending on direction */
 #define ATTR_OPS_INDEX_25519      3
 #define ATTR_OPS_INDEX_448       4
-#define ATTR_OPS_INDEX_ED448     5
+    /* Fixed size byte string of a post-quantum key, struct pqc_buf */
+#define ATTR_OPS_INDEX_PQC_BUF    5
+    /* ML-DSA private value: FIPS 204 seed or expanded private key */
+#define ATTR_OPS_INDEX_MLDSA_PRIV 6
+    /* ML-DSA expanded private key, stored with the private value */
+#define ATTR_OPS_INDEX_MLDSA_SK   7
+    /* Ed448 keys, 57 bytes */
+#define ATTR_OPS_INDEX_ED448     8
 
     /* Curve25519 key bytes size is always 32 bytes*/
 #define KEY_SIZE_BYTES_25519 UL(32)
@@ -548,6 +555,47 @@ const struct tee_cryp_obj_type_attrs tee_cryp_obj_ed25519_keypair_attrs[] = {
 	},
 };
 
+static
+const struct tee_cryp_obj_type_attrs tee_cryp_obj_mldsa_pub_key_attrs[] = {
+	{
+	.attr_id = TEE_ATTR_MLDSA_PUBLIC_VALUE,
+	.flags = TEE_TYPE_ATTR_REQUIRED,
+	.ops_index = ATTR_OPS_INDEX_PQC_BUF,
+	RAW_DATA(struct mldsa_public_key, pk)
+	},
+};
+
+static
+const struct tee_cryp_obj_type_attrs tee_cryp_obj_mldsa_keypair_attrs[] = {
+	{
+	/* Seed or expanded private key, see populate_mldsa_keypair() */
+	.attr_id = TEE_ATTR_MLDSA_PRIVATE_VALUE,
+	.flags = TEE_TYPE_ATTR_OPTIONAL,
+	.ops_index = ATTR_OPS_INDEX_MLDSA_PRIV,
+	.raw_offs = 0,
+	.raw_size = sizeof(struct mldsa_keypair),
+	},
+
+	{
+	/* Derived if absent, see populate_mldsa_keypair() */
+	.attr_id = TEE_ATTR_MLDSA_PUBLIC_VALUE,
+	.flags = TEE_TYPE_ATTR_OPTIONAL,
+	.ops_index = ATTR_OPS_INDEX_PQC_BUF,
+	RAW_DATA(struct mldsa_keypair, pk)
+	},
+
+	{
+	/*
+	 * OP-TEE extension: the expanded private key. It is stored as part
+	 * of TEE_ATTR_MLDSA_PRIVATE_VALUE.
+	 */
+	.attr_id = TEE_ATTR_MLDSA_PRIVATE_KEY,
+	.flags = TEE_TYPE_ATTR_OPTIONAL,
+	.ops_index = ATTR_OPS_INDEX_MLDSA_SK,
+	RAW_DATA(struct mldsa_keypair, sk)
+	},
+};
+
 struct tee_cryp_obj_type_props {
 	TEE_ObjectType obj_type;
 	uint16_t min_size;	/* may not be smaller than this */
@@ -739,6 +787,15 @@ static const struct tee_cryp_obj_type_props tee_cryp_obj_props[] = {
 	PROP(TEE_TYPE_ED448_KEYPAIR, 1, 448, 448,
 	     sizeof(struct ed448_keypair),
 	     tee_cryp_obj_ed448_keypair_attrs),
+
+	/* Sizes are the parameter sets 44, 65 and 87 */
+	PROP(TEE_TYPE_MLDSA_PUBLIC_KEY, 1, 44, 87,
+	     sizeof(struct mldsa_public_key),
+	     tee_cryp_obj_mldsa_pub_key_attrs),
+
+	PROP(TEE_TYPE_MLDSA_KEYPAIR, 1, 44, 87,
+	     sizeof(struct mldsa_keypair),
+	     tee_cryp_obj_mldsa_keypair_attrs),
 };
 
 struct attr_ops {
@@ -1240,6 +1297,296 @@ DEFINE_RAW_KEY_ATTR_OPS(ed448, KEY_SIZE_BYTES_ED448)
 		.clear = op_attr_##name##_clear, \
 	}
 
+
+static TEE_Result pqc_bytes_to_user(const uint8_t *data, size_t len,
+				    void *buffer, uint64_t *size)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+	uint64_t len64 = len;
+	uint64_t s = 0;
+
+	res = copy_from_user(&s, size, sizeof(s));
+	if (res != TEE_SUCCESS)
+		return res;
+
+	res = copy_to_user(size, &len64, sizeof(len64));
+	if (res != TEE_SUCCESS)
+		return res;
+
+	if (s < len64 || !buffer)
+		return TEE_ERROR_SHORT_BUFFER;
+
+	return copy_to_user(buffer, data, len);
+}
+
+static TEE_Result pqc_bytes_to_binary(const uint8_t *src, size_t len,
+				      void *data, size_t data_len,
+				      size_t *offs)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+	size_t next_offs = 0;
+
+	res = op_u32_to_binary_helper(len, data, data_len, offs);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	if (ADD_OVERFLOW(*offs, len, &next_offs))
+		return TEE_ERROR_OVERFLOW;
+
+	if (data && next_offs <= data_len)
+		memcpy((uint8_t *)data + *offs, src, len);
+	*offs = next_offs;
+
+	return TEE_SUCCESS;
+}
+
+static bool pqc_bytes_from_binary(uint8_t *dst, size_t len, const void *data,
+				  size_t data_len, size_t *offs)
+{
+	uint32_t s = 0;
+	size_t next_offs = 0;
+
+	if (!op_u32_from_binary_helper(&s, data, data_len, offs))
+		return false;
+
+	if (s != len || ADD_OVERFLOW(*offs, s, &next_offs) ||
+	    next_offs > data_len)
+		return false;
+
+	memcpy(dst, (const uint8_t *)data + *offs, s);
+	*offs = next_offs;
+	return true;
+}
+
+static void pqc_buf_clear(struct pqc_buf *b)
+{
+	if (b->data)
+		memzero_explicit(b->data, b->len);
+}
+
+static void pqc_buf_free(struct pqc_buf *b)
+{
+	pqc_buf_clear(b);
+	free(b->data);
+	b->data = NULL;
+	b->len = 0;
+}
+
+static TEE_Result pqc_buf_copy(struct pqc_buf *dst, const struct pqc_buf *src)
+{
+	/* Buffers are sized for the parameter set of the object */
+	if (!dst->data || !src->data || dst->len != src->len)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	memcpy(dst->data, src->data, src->len);
+	return TEE_SUCCESS;
+}
+
+static TEE_Result op_attr_pqc_buf_from_user(void *attr, const void *buffer,
+					    size_t size)
+{
+	struct pqc_buf *b = attr;
+
+	if (!b->data || size != b->len)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	return copy_from_user(b->data, buffer, size);
+}
+
+static TEE_Result op_attr_pqc_buf_to_user(void *attr,
+					  struct ts_session *sess __unused,
+					  void *buffer, uint64_t *size)
+{
+	struct pqc_buf *b = attr;
+
+	return pqc_bytes_to_user(b->data, b->len, buffer, size);
+}
+
+static TEE_Result op_attr_pqc_buf_to_binary(void *attr, void *data,
+					    size_t data_len, size_t *offs)
+{
+	struct pqc_buf *b = attr;
+
+	return pqc_bytes_to_binary(b->data, b->len, data, data_len, offs);
+}
+
+static bool op_attr_pqc_buf_from_binary(void *attr, const void *data,
+					size_t data_len, size_t *offs)
+{
+	struct pqc_buf *b = attr;
+
+	return b->data && pqc_bytes_from_binary(b->data, b->len, data,
+						data_len, offs);
+}
+
+static TEE_Result op_attr_pqc_buf_from_obj(void *attr, void *src_attr)
+{
+	return pqc_buf_copy(attr, src_attr);
+}
+
+static void op_attr_pqc_buf_clear(void *attr)
+{
+	pqc_buf_clear(attr);
+}
+
+static void op_attr_pqc_buf_free(void *attr)
+{
+	pqc_buf_free(attr);
+}
+
+/*
+ * TEE_ATTR_MLDSA_PRIVATE_VALUE is the 32-byte FIPS 204 seed or the
+ * expanded private key, told apart by the length. A key known by its
+ * seed reports and stores the seed, the compact form.
+ */
+static TEE_Result op_attr_mldsa_priv_from_user(void *attr, const void *buffer,
+					       size_t size)
+{
+	struct mldsa_keypair *key = attr;
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	if (!key->seed.data || !key->sk.data)
+		return TEE_ERROR_BAD_STATE;
+
+	if (size == key->seed.len) {
+		res = copy_from_user(key->seed.data, buffer, size);
+		/* Expanded by populate_mldsa_keypair() */
+		key->has_seed = !res;
+		return res;
+	}
+	if (size == key->sk.len) {
+		key->has_seed = false;
+		return copy_from_user(key->sk.data, buffer, size);
+	}
+
+	return TEE_ERROR_BAD_PARAMETERS;
+}
+
+static TEE_Result op_attr_mldsa_priv_to_user(void *attr,
+					     struct ts_session *sess __unused,
+					     void *buffer, uint64_t *size)
+{
+	struct mldsa_keypair *key = attr;
+
+	if (key->has_seed)
+		return pqc_bytes_to_user(key->seed.data, key->seed.len,
+					 buffer, size);
+
+	return pqc_bytes_to_user(key->sk.data, key->sk.len, buffer, size);
+}
+
+/* Serialized as: has_seed (u32), [seed], expanded private key */
+static TEE_Result op_attr_mldsa_priv_to_binary(void *attr, void *data,
+					       size_t data_len, size_t *offs)
+{
+	struct mldsa_keypair *key = attr;
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	res = op_u32_to_binary_helper(key->has_seed, data, data_len, offs);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	if (key->has_seed) {
+		res = pqc_bytes_to_binary(key->seed.data, key->seed.len, data,
+					  data_len, offs);
+		if (res != TEE_SUCCESS)
+			return res;
+	}
+
+	return pqc_bytes_to_binary(key->sk.data, key->sk.len, data, data_len,
+				   offs);
+}
+
+static bool op_attr_mldsa_priv_from_binary(void *attr, const void *data,
+					   size_t data_len, size_t *offs)
+{
+	struct mldsa_keypair *key = attr;
+	uint32_t has_seed = 0;
+
+	if (!key->seed.data || !key->sk.data)
+		return false;
+
+	if (!op_u32_from_binary_helper(&has_seed, data, data_len, offs) ||
+	    has_seed > 1)
+		return false;
+
+	if (has_seed && !pqc_bytes_from_binary(key->seed.data, key->seed.len,
+					       data, data_len, offs))
+		return false;
+
+	if (!pqc_bytes_from_binary(key->sk.data, key->sk.len, data, data_len,
+				   offs))
+		return false;
+
+	key->has_seed = has_seed;
+	return true;
+}
+
+static TEE_Result op_attr_mldsa_priv_from_obj(void *attr, void *src_attr)
+{
+	struct mldsa_keypair *key = attr;
+	struct mldsa_keypair *src = src_attr;
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	res = pqc_buf_copy(&key->seed, &src->seed);
+	if (res != TEE_SUCCESS)
+		return res;
+	res = pqc_buf_copy(&key->sk, &src->sk);
+	if (res != TEE_SUCCESS)
+		return res;
+	key->has_seed = src->has_seed;
+
+	return TEE_SUCCESS;
+}
+
+static void op_attr_mldsa_priv_clear(void *attr)
+{
+	struct mldsa_keypair *key = attr;
+
+	pqc_buf_clear(&key->seed);
+	pqc_buf_clear(&key->sk);
+	key->has_seed = false;
+}
+
+static void op_attr_mldsa_priv_free(void *attr)
+{
+	struct mldsa_keypair *key = attr;
+
+	pqc_buf_free(&key->seed);
+	pqc_buf_free(&key->sk);
+	key->has_seed = false;
+}
+
+/*
+ * TEE_ATTR_MLDSA_PRIVATE_KEY: an alias of the expanded private key, which
+ * ATTR_OPS_INDEX_MLDSA_PRIV serializes, copies and frees.
+ */
+static TEE_Result op_attr_mldsa_sk_to_binary(void *attr __unused,
+					     void *data __unused,
+					     size_t data_len __unused,
+					     size_t *offs __unused)
+{
+	return TEE_SUCCESS;
+}
+
+static bool op_attr_mldsa_sk_from_binary(void *attr __unused,
+					 const void *data __unused,
+					 size_t data_len __unused,
+					 size_t *offs __unused)
+{
+	return true;
+}
+
+static TEE_Result op_attr_mldsa_sk_from_obj(void *attr __unused,
+					    void *src_attr __unused)
+{
+	return TEE_SUCCESS;
+}
+
+static void op_attr_mldsa_sk_clear(void *attr __unused)
+{
+}
+
 static const struct attr_ops attr_ops[] = {
 	[ATTR_OPS_INDEX_SECRET] = {
 		.from_user = op_attr_secret_value_from_user,
@@ -1271,6 +1618,33 @@ static const struct attr_ops attr_ops[] = {
 	[ATTR_OPS_INDEX_25519] = RAW_KEY_ATTR_OPS(25519),
 	[ATTR_OPS_INDEX_448] = RAW_KEY_ATTR_OPS(448),
 	[ATTR_OPS_INDEX_ED448] = RAW_KEY_ATTR_OPS(ed448),
+	[ATTR_OPS_INDEX_PQC_BUF] = {
+		.from_user = op_attr_pqc_buf_from_user,
+		.to_user = op_attr_pqc_buf_to_user,
+		.to_binary = op_attr_pqc_buf_to_binary,
+		.from_binary = op_attr_pqc_buf_from_binary,
+		.from_obj = op_attr_pqc_buf_from_obj,
+		.free = op_attr_pqc_buf_free,
+		.clear = op_attr_pqc_buf_clear,
+	},
+	[ATTR_OPS_INDEX_MLDSA_PRIV] = {
+		.from_user = op_attr_mldsa_priv_from_user,
+		.to_user = op_attr_mldsa_priv_to_user,
+		.to_binary = op_attr_mldsa_priv_to_binary,
+		.from_binary = op_attr_mldsa_priv_from_binary,
+		.from_obj = op_attr_mldsa_priv_from_obj,
+		.free = op_attr_mldsa_priv_free,
+		.clear = op_attr_mldsa_priv_clear,
+	},
+	[ATTR_OPS_INDEX_MLDSA_SK] = {
+		.from_user = op_attr_pqc_buf_from_user,
+		.to_user = op_attr_pqc_buf_to_user,
+		.to_binary = op_attr_mldsa_sk_to_binary,
+		.from_binary = op_attr_mldsa_sk_from_binary,
+		.from_obj = op_attr_mldsa_sk_from_obj,
+		.free = op_attr_mldsa_sk_clear,	/* not a typo */
+		.clear = op_attr_mldsa_sk_clear,
+	},
 };
 
 static TEE_Result get_user_u64_as_size_t(size_t *dst, uint64_t *src)
@@ -1614,6 +1988,9 @@ TEE_Result tee_obj_attr_copy_from(struct tee_obj *o, const struct tee_obj *src)
 		} else if (o->info.objectType == TEE_TYPE_X448_PUBLIC_KEY) {
 			if (src->info.objectType != TEE_TYPE_X448_KEYPAIR)
 				return TEE_ERROR_BAD_PARAMETERS;
+		} else if (o->info.objectType == TEE_TYPE_MLDSA_PUBLIC_KEY) {
+			if (src->info.objectType != TEE_TYPE_MLDSA_KEYPAIR)
+				return TEE_ERROR_BAD_PARAMETERS;
 		} else {
 			return TEE_ERROR_BAD_PARAMETERS;
 		}
@@ -1765,6 +2142,13 @@ TEE_Result tee_obj_set_type(struct tee_obj *o, uint32_t obj_type,
 		break;
 	case TEE_TYPE_ED448_PUBLIC_KEY:
 		res = crypto_acipher_alloc_ed448_public_key(o->attr,
+							    max_key_size);
+		break;
+	case TEE_TYPE_MLDSA_KEYPAIR:
+		res = crypto_acipher_alloc_mldsa_keypair(o->attr, max_key_size);
+		break;
+	case TEE_TYPE_MLDSA_PUBLIC_KEY:
+		res = crypto_acipher_alloc_mldsa_public_key(o->attr,
 							    max_key_size);
 		break;
 	default:
@@ -2095,6 +2479,92 @@ static TEE_Result check_dsa_key_pair(struct bignum *g,
 	return TEE_SUCCESS;
 }
 
+static uint32_t mldsa_attr_bit(const struct tee_cryp_obj_type_props *props,
+			       uint32_t attr_id)
+{
+	int idx = tee_svc_cryp_obj_find_type_attr_idx(attr_id, props);
+
+	assert(idx >= 0);
+	return BIT32(idx);
+}
+
+/*
+ * A key pair is given by its seed (TEE_ATTR_MLDSA_PRIVATE_VALUE of 32
+ * bytes), by its expanded private key (TEE_ATTR_MLDSA_PRIVATE_VALUE of the
+ * private key size, or TEE_ATTR_MLDSA_PRIVATE_KEY), or by the seed and the
+ * expanded private key. Missing values are derived, and values given along
+ * with the seed must match the ones derived from it, as must a public key
+ * given along with an expanded private key.
+ */
+static TEE_Result
+populate_mldsa_keypair(struct tee_obj *o,
+		       const struct tee_cryp_obj_type_props *type_props)
+{
+	uint32_t priv_bit = mldsa_attr_bit(type_props,
+					   TEE_ATTR_MLDSA_PRIVATE_VALUE);
+	uint32_t pub_bit = mldsa_attr_bit(type_props,
+					  TEE_ATTR_MLDSA_PUBLIC_VALUE);
+	uint32_t sk_bit = mldsa_attr_bit(type_props,
+					 TEE_ATTR_MLDSA_PRIVATE_KEY);
+	struct mldsa_keypair *key = o->attr;
+	TEE_Result res = TEE_ERROR_GENERIC;
+	uint8_t *sk = NULL;
+	uint8_t *pk = NULL;
+
+	if (!(o->have_attrs & (priv_bit | sk_bit)))
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	/*
+	 * A seed set by an earlier populate that failed is not one of this
+	 * one's attributes
+	 */
+	if (!(o->have_attrs & priv_bit))
+		key->has_seed = false;
+
+	if (!key->has_seed) {
+		/* Two expanded private keys */
+		if ((o->have_attrs & (priv_bit | sk_bit)) ==
+		    (priv_bit | sk_bit))
+			return TEE_ERROR_BAD_PARAMETERS;
+		if (o->have_attrs & pub_bit)
+			res = crypto_acipher_mldsa_check_keypair(key);
+		else
+			res = crypto_acipher_mldsa_derive_public_key(key);
+		goto out;
+	}
+
+	if (o->have_attrs & sk_bit) {
+		sk = malloc(key->sk.len);
+		if (!sk)
+			return TEE_ERROR_OUT_OF_MEMORY;
+		memcpy(sk, key->sk.data, key->sk.len);
+	}
+	if (o->have_attrs & pub_bit) {
+		pk = malloc(key->pk.len);
+		if (!pk) {
+			res = TEE_ERROR_OUT_OF_MEMORY;
+			goto out_free;
+		}
+		memcpy(pk, key->pk.data, key->pk.len);
+	}
+
+	res = crypto_acipher_mldsa_key_from_seed(key);
+	if (!res && sk && consttime_memcmp(sk, key->sk.data, key->sk.len))
+		res = TEE_ERROR_BAD_PARAMETERS;
+	/* Public data, no need for a constant-time comparison */
+	if (!res && pk && memcmp(pk, key->pk.data, key->pk.len))
+		res = TEE_ERROR_BAD_PARAMETERS;
+out_free:
+	free_wipe(sk);
+	free(pk);
+out:
+	if (res == TEE_SUCCESS) {
+		o->have_attrs |= priv_bit | pub_bit | sk_bit;
+		o->info.objectSize = key->param_set;
+	}
+	return res;
+}
+
 static TEE_Result tee_svc_cryp_obj_populate_type(
 		struct tee_obj *o,
 		const struct tee_cryp_obj_type_props *type_props,
@@ -2235,6 +2705,14 @@ static TEE_Result tee_svc_cryp_obj_populate_type(
 
 		return check_dsa_key_pair(key->g, key->p, key->q, key->y, key->x);
 	}
+	case TEE_TYPE_MLDSA_PUBLIC_KEY: {
+		struct mldsa_public_key *key = o->attr;
+
+		o->info.objectSize = key->param_set;
+		return TEE_SUCCESS;
+	}
+	case TEE_TYPE_MLDSA_KEYPAIR:
+		return populate_mldsa_keypair(o, type_props);
 	default:
 		return TEE_SUCCESS;
 	}
@@ -2543,6 +3021,28 @@ tee_svc_obj_generate_key_x448(struct tee_obj *o,
 	return TEE_SUCCESS;
 }
 
+static TEE_Result tee_svc_obj_generate_key_mldsa(struct tee_obj *o,
+				     const struct tee_cryp_obj_type_props
+							*type_props,
+				     uint32_t key_size)
+{
+	struct mldsa_keypair *key = o->attr;
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	/* The buffers are sized for the parameter set of the object */
+	if (key_size != key->param_set)
+		return TEE_ERROR_NOT_SUPPORTED;
+
+	res = crypto_acipher_gen_mldsa_key(key);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	set_attribute(o, type_props, TEE_ATTR_MLDSA_PRIVATE_VALUE);
+	set_attribute(o, type_props, TEE_ATTR_MLDSA_PUBLIC_VALUE);
+	set_attribute(o, type_props, TEE_ATTR_MLDSA_PRIVATE_KEY);
+	return TEE_SUCCESS;
+}
+
 static TEE_Result
 tee_svc_obj_generate_key_ed25519(struct tee_obj *o,
 				 const struct tee_cryp_obj_type_props
@@ -2570,6 +3070,193 @@ tee_svc_obj_generate_key_ed25519(struct tee_obj *o,
 	set_attribute(o, type_props, TEE_ATTR_ED25519_PRIVATE_VALUE);
 	set_attribute(o, type_props, TEE_ATTR_ED25519_PUBLIC_VALUE);
 	return TEE_SUCCESS;
+}
+
+static TEE_Result mldsa_get_prehash(uint32_t hash_algo,
+				    enum mldsa_prehash *prehash,
+				    size_t *digest_len)
+{
+	static const struct {
+		uint32_t algo;
+		enum mldsa_prehash prehash;
+		uint8_t len;
+	} map[] = {
+		{ TEE_ALG_SHA224, MLDSA_PREHASH_SHA224, 28 },
+		{ TEE_ALG_SHA256, MLDSA_PREHASH_SHA256, 32 },
+		{ TEE_ALG_SHA384, MLDSA_PREHASH_SHA384, 48 },
+		{ TEE_ALG_SHA512, MLDSA_PREHASH_SHA512, 64 },
+		{ TEE_ALG_SHA3_224, MLDSA_PREHASH_SHA3_224, 28 },
+		{ TEE_ALG_SHA3_256, MLDSA_PREHASH_SHA3_256, 32 },
+		{ TEE_ALG_SHA3_384, MLDSA_PREHASH_SHA3_384, 48 },
+		{ TEE_ALG_SHA3_512, MLDSA_PREHASH_SHA3_512, 64 },
+		/* FIPS 204 section 5.4: 256 and 512 bits of output */
+		{ TEE_ALG_SHAKE128, MLDSA_PREHASH_SHAKE128, 32 },
+		{ TEE_ALG_SHAKE256, MLDSA_PREHASH_SHAKE256, 64 },
+	};
+	size_t n = 0;
+
+	for (n = 0; n < ARRAY_SIZE(map); n++) {
+		if (map[n].algo == hash_algo) {
+			*prehash = map[n].prehash;
+			*digest_len = map[n].len;
+			return TEE_SUCCESS;
+		}
+	}
+
+	return TEE_ERROR_BAD_PARAMETERS;
+}
+
+/*
+ * Parse the OP-TEE ML-DSA operation parameters. A context string is copied
+ * into a bounce buffer.
+ */
+static TEE_Result mldsa_parse_params(const TEE_Attribute *params,
+				     size_t num_params, size_t msg_len,
+				     struct mldsa_sign_params *p)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+	bool have_ctx = false;
+	bool have_hedge = false;
+	bool have_prehash = false;
+	size_t digest_len = 0;
+	uint8_t *ctx = NULL;
+	size_t n = 0;
+
+	*p = (struct mldsa_sign_params){ };
+
+	for (n = 0; n < num_params; n++) {
+		const TEE_Attribute *a = params + n;
+
+		switch (a->attributeID) {
+		case TEE_ATTR_MLDSA_CTX:
+			if (have_ctx ||
+			    a->content.ref.length > MLDSA_CTX_MAX_SIZE)
+				return TEE_ERROR_BAD_PARAMETERS;
+			have_ctx = true;
+			if (!a->content.ref.length)
+				break;
+			ctx = bb_alloc(a->content.ref.length);
+			if (!ctx)
+				return TEE_ERROR_OUT_OF_MEMORY;
+			res = copy_from_user(ctx, a->content.ref.buffer,
+					     a->content.ref.length);
+			if (res != TEE_SUCCESS)
+				return res;
+			p->ctx = ctx;
+			p->ctx_len = a->content.ref.length;
+			break;
+		case TEE_ATTR_MLDSA_HEDGE:
+			if (have_hedge || a->content.value.b)
+				return TEE_ERROR_BAD_PARAMETERS;
+			have_hedge = true;
+			switch (a->content.value.a) {
+			case TEE_MLDSA_HEDGE_PREFERRED:
+			case TEE_MLDSA_HEDGE_REQUIRED:
+				p->deterministic = false;
+				break;
+			case TEE_MLDSA_HEDGE_DETERMINISTIC_REQUIRED:
+				p->deterministic = true;
+				break;
+			default:
+				return TEE_ERROR_BAD_PARAMETERS;
+			}
+			break;
+		case TEE_ATTR_MLDSA_PREHASH:
+			if (have_prehash || a->content.value.b)
+				return TEE_ERROR_BAD_PARAMETERS;
+			have_prehash = true;
+			res = mldsa_get_prehash(a->content.value.a,
+						&p->prehash, &digest_len);
+			if (res != TEE_SUCCESS)
+				return res;
+			/* The message is the digest of the message */
+			if (msg_len != digest_len)
+				return TEE_ERROR_BAD_PARAMETERS;
+			break;
+		default:
+			return TEE_ERROR_BAD_PARAMETERS;
+		}
+	}
+
+	return TEE_SUCCESS;
+}
+
+static TEE_Result tee_svc_mldsa_sign(struct mldsa_keypair *key,
+				     const TEE_Attribute *params,
+				     size_t num_params, const void *msg,
+				     size_t msg_len, void *sig, size_t *sig_len)
+{
+	size_t sz = crypto_mldsa_sig_size(key->param_set);
+	struct mldsa_sign_params p = { };
+	TEE_Result res = TEE_ERROR_GENERIC;
+	uint8_t *buf = NULL;
+	size_t len = sz;
+
+	if (!sz)
+		return TEE_ERROR_BAD_STATE;
+	if (*sig_len < sz) {
+		*sig_len = sz;
+		return TEE_ERROR_SHORT_BUFFER;
+	}
+
+	res = mldsa_parse_params(params, num_params, msg_len, &p);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	/*
+	 * Keep the signing workspace out of shared memory. Signatures can
+	 * be larger than the bounce buffer region, so use the core heap.
+	 */
+	buf = malloc(sz);
+	if (!buf)
+		return TEE_ERROR_OUT_OF_MEMORY;
+
+	enter_user_access();
+	res = crypto_acipher_mldsa_sign(key, &p, msg, msg_len, buf, &len);
+	exit_user_access();
+	if (res == TEE_SUCCESS) {
+		res = copy_to_user(sig, buf, len);
+		*sig_len = len;
+	}
+
+	free_wipe(buf);
+	return res;
+}
+
+static TEE_Result tee_svc_mldsa_verify(struct mldsa_public_key *key,
+				       const TEE_Attribute *params,
+				       size_t num_params, const void *msg,
+				       size_t msg_len, const void *sig,
+				       size_t sig_len)
+{
+	struct mldsa_sign_params p = { };
+	TEE_Result res = TEE_ERROR_GENERIC;
+	uint8_t *buf = NULL;
+
+	res = mldsa_parse_params(params, num_params, msg_len, &p);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	if (sig_len != crypto_mldsa_sig_size(key->param_set))
+		return TEE_ERROR_SIGNATURE_INVALID;
+
+	/*
+	 * The signature is copied to the core heap: it can be larger than the
+	 * bounce buffer region.
+	 */
+	buf = malloc(sig_len);
+	if (!buf)
+		return TEE_ERROR_OUT_OF_MEMORY;
+	res = copy_from_user(buf, sig, sig_len);
+	if (res == TEE_SUCCESS) {
+		enter_user_access();
+		res = crypto_acipher_mldsa_verify(key, &p, msg, msg_len, buf,
+						  sig_len);
+		exit_user_access();
+	}
+
+	free(buf);
+	return res;
 }
 
 static TEE_Result
@@ -2913,6 +3600,12 @@ TEE_Result syscall_obj_generate_key(unsigned long obj, unsigned long key_size,
 			goto out;
 		break;
 
+	case TEE_TYPE_MLDSA_KEYPAIR:
+		res = tee_svc_obj_generate_key_mldsa(o, type_props, key_size);
+		if (res != TEE_SUCCESS)
+			goto out;
+		break;
+
 	default:
 		res = TEE_ERROR_BAD_FORMAT;
 	}
@@ -3074,6 +3767,14 @@ static TEE_Result tee_svc_cryp_check_key_type(const struct tee_obj *o,
 			req_key_type = TEE_TYPE_ED448_PUBLIC_KEY;
 		else if (mode == TEE_MODE_SIGN)
 			req_key_type = TEE_TYPE_ED448_KEYPAIR;
+		else
+			return TEE_ERROR_BAD_PARAMETERS;
+		break;
+	case TEE_MAIN_ALGO_MLDSA:
+		if (mode == TEE_MODE_VERIFY)
+			req_key_type = TEE_TYPE_MLDSA_PUBLIC_KEY;
+		else if (mode == TEE_MODE_SIGN)
+			req_key_type = TEE_TYPE_MLDSA_KEYPAIR;
 		else
 			return TEE_ERROR_BAD_PARAMETERS;
 		break;
@@ -5171,6 +5872,11 @@ TEE_Result syscall_asymm_operate(unsigned long state,
 		exit_user_access();
 		break;
 
+	case TEE_ALG_MLDSA:
+		res = tee_svc_mldsa_sign(o->attr, params, num_params,
+					 src_data, src_len, dst_data, &dlen);
+		break;
+
 	case TEE_ALG_ECDSA_SHA1:
 	case TEE_ALG_ECDSA_SHA224:
 	case TEE_ALG_ECDSA_SHA256:
@@ -5339,6 +6045,11 @@ TEE_Result syscall_asymm_verify(unsigned long state,
 		res = tee_svc_obj_ed448_verify(o->attr, data, data_len, sig,
 					       sig_len, params, num_params);
 		exit_user_access();
+		break;
+
+	case TEE_MAIN_ALGO_MLDSA:
+		res = tee_svc_mldsa_verify(o->attr, params, num_params, data,
+					   data_len, sig, sig_len);
 		break;
 
 	case TEE_MAIN_ALGO_ECDSA:
