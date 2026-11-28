@@ -174,6 +174,12 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 		if (maxKeySize != 44 && maxKeySize != 65 && maxKeySize != 87)
 			return TEE_ERROR_NOT_SUPPORTED;
 		break;
+
+	case TEE_ALG_MLKEM:
+		if (maxKeySize != 512 && maxKeySize != 768 &&
+		    maxKeySize != 1024)
+			return TEE_ERROR_NOT_SUPPORTED;
+		break;
 	default:
 		break;
 	}
@@ -328,6 +334,17 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 		req_key_usage = TEE_USAGE_DERIVE;
 		break;
 
+	case TEE_ALG_MLKEM:
+		if (mode == TEE_MODE_ENCAPSULATE) {
+			req_key_usage = TEE_USAGE_ENCAPSULATE;
+		} else if (mode == TEE_MODE_DECAPSULATE) {
+			with_private_key = true;
+			req_key_usage = TEE_USAGE_DECAPSULATE;
+		} else {
+			return TEE_ERROR_NOT_SUPPORTED;
+		}
+		break;
+
 	case TEE_ALG_MD5:
 	case TEE_ALG_SHA1:
 	case TEE_ALG_SHA224:
@@ -387,6 +404,9 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 	if (algorithm == TEE_ALG_RSASSA_PKCS1_V1_5)
 		op->info.operationClass = TEE_OPERATION_ASYMMETRIC_SIGNATURE;
 #endif
+	/* One algorithm, the class follows the mode */
+	if (algorithm == TEE_ALG_MLKEM && mode == TEE_MODE_DECAPSULATE)
+		op->info.operationClass = TEE_OPERATION_DECAPSULATE;
 	op->info.mode = mode;
 	op->info.digestLength = TEE_ALG_GET_DIGEST_SIZE(algorithm);
 	op->info.maxKeySize = maxKeySize;
@@ -3090,6 +3110,93 @@ TEE_Result TEE_DeriveKey_PS(TEE_OperationHandle operation,
 	return __utee_ps_result(res);
 }
 
+static void check_session_key(TEE_ObjectHandle sessionKey)
+{
+	struct utee_object_info info = { };
+	TEE_Result res = TEE_SUCCESS;
+
+	res = _utee_cryp_obj_get_info((unsigned long)sessionKey, &info);
+	if (res != TEE_SUCCESS)
+		TEE_Panic(res);
+	if (info.handle_flags & (TEE_HANDLE_FLAG_INITIALIZED |
+				 TEE_HANDLE_FLAG_PERSISTENT))
+		TEE_Panic(0);
+}
+
+TEE_Result TEE_EncapsulateKey(TEE_OperationHandle operation, uint32_t keySize,
+			      const TEE_Attribute *params, uint32_t paramCount,
+			      void *outputBuffer, size_t *bufferLen,
+			      TEE_ObjectHandle sessionKey)
+{
+	struct utee_attribute ua[paramCount];
+	TEE_Result res = TEE_SUCCESS;
+	uint64_t bl = 0;
+
+	if (operation == TEE_HANDLE_NULL || sessionKey == TEE_HANDLE_NULL)
+		TEE_Panic(0);
+
+	__utee_check_attr_in_annotation(params, paramCount);
+	__utee_check_inout_annotation(bufferLen, sizeof(*bufferLen));
+	__utee_check_outbuf_annotation(outputBuffer, bufferLen);
+
+	if (operation->info.operationClass != TEE_OPERATION_ENCAPSULATE)
+		TEE_Panic(0);
+	if (operation->info.mode != TEE_MODE_ENCAPSULATE)
+		TEE_Panic(0);
+	if (!operation->key1 ||
+	    !(operation->info.handleState & TEE_HANDLE_FLAG_KEY_SET))
+		TEE_Panic(0);
+	check_session_key(sessionKey);
+
+	__utee_from_attr(ua, params, paramCount);
+	bl = *bufferLen;
+	res = _utee_asymm_encapsulate(operation->state, ua, paramCount,
+				      keySize, outputBuffer, &bl,
+				      (unsigned long)sessionKey);
+	*bufferLen = bl;
+
+	if (res != TEE_SUCCESS &&
+	    res != TEE_ERROR_SHORT_BUFFER &&
+	    res != TEE_ERROR_INVALID_PUBLIC_KEY)
+		TEE_Panic(res);
+
+	return res;
+}
+
+TEE_Result TEE_DecapsulateKey(TEE_OperationHandle operation, uint32_t keySize,
+			      const TEE_Attribute *params, uint32_t paramCount,
+			      const void *encapsulatedKey, size_t bufferLen,
+			      TEE_ObjectHandle sessionKey)
+{
+	struct utee_attribute ua[paramCount];
+	TEE_Result res = TEE_SUCCESS;
+
+	if (operation == TEE_HANDLE_NULL || sessionKey == TEE_HANDLE_NULL ||
+	    (!encapsulatedKey && bufferLen))
+		TEE_Panic(0);
+
+	__utee_check_attr_in_annotation(params, paramCount);
+
+	if (operation->info.operationClass != TEE_OPERATION_DECAPSULATE)
+		TEE_Panic(0);
+	if (operation->info.mode != TEE_MODE_DECAPSULATE)
+		TEE_Panic(0);
+	if (!operation->key1 ||
+	    !(operation->info.handleState & TEE_HANDLE_FLAG_KEY_SET))
+		TEE_Panic(0);
+	check_session_key(sessionKey);
+
+	__utee_from_attr(ua, params, paramCount);
+	res = _utee_asymm_decapsulate(operation->state, ua, paramCount,
+				      keySize, encapsulatedKey, bufferLen,
+				      (unsigned long)sessionKey);
+
+	if (res != TEE_SUCCESS && res != TEE_ERROR_CIPHERTEXT_INVALID)
+		TEE_Panic(res);
+
+	return res;
+}
+
 void __GP11_TEE_DeriveKey(TEE_OperationHandle operation,
 			  const __GP11_TEE_Attribute *params,
 			  uint32_t paramCount, TEE_ObjectHandle derivedKey)
@@ -3489,6 +3596,10 @@ TEE_Result TEE_IsAlgorithmSupported(uint32_t alg, uint32_t element)
 	}
 	if (IS_ENABLED(CFG_CRYPTO_MLDSA)) {
 		if (alg == TEE_ALG_MLDSA)
+			goto check_element_none;
+	}
+	if (IS_ENABLED(CFG_CRYPTO_MLKEM)) {
+		if (alg == TEE_ALG_MLKEM)
 			goto check_element_none;
 	}
 

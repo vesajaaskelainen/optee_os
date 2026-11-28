@@ -81,6 +81,16 @@ TEE_Result syscall_asymm_verify(unsigned long state,
 			const struct utee_attribute *usr_params,
 			size_t num_params, const void *data, size_t data_len,
 			const void *sig, size_t sig_len);
+TEE_Result syscall_asymm_encapsulate(unsigned long state,
+				     const struct utee_attribute *usr_params,
+				     unsigned long num_params,
+				     unsigned long key_size, void *ct,
+				     uint64_t *ct_len, unsigned long obj);
+TEE_Result syscall_asymm_decapsulate(unsigned long state,
+				     const struct utee_attribute *usr_params,
+				     unsigned long num_params,
+				     unsigned long key_size, const void *ct,
+				     size_t ct_len, unsigned long obj);
 
 TEE_Result tee_obj_set_type(struct tee_obj *o, uint32_t obj_type,
 			    size_t max_key_size);

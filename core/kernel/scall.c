@@ -117,6 +117,8 @@ static const struct syscall_entry tee_syscall_table[] = {
 	SYSCALL_ENTRY(syscall_not_supported),
 	SYSCALL_ENTRY(syscall_not_supported),
 	SYSCALL_ENTRY(syscall_cache_operation),
+	SYSCALL_ENTRY(syscall_asymm_encapsulate),
+	SYSCALL_ENTRY(syscall_asymm_decapsulate),
 };
 
 /*

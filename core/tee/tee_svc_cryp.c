@@ -101,8 +101,10 @@ struct tee_cryp_obj_secret {
 #define ATTR_OPS_INDEX_MLDSA_PRIV 6
     /* ML-DSA expanded private key, stored with the private value */
 #define ATTR_OPS_INDEX_MLDSA_SK   7
+    /* ML-KEM TEE_ATTR_MLKEM_IS_SEED, backed by mlkem_keypair::has_seed */
+#define ATTR_OPS_INDEX_MLKEM_IS_SEED 8
     /* Ed448 keys, 57 bytes */
-#define ATTR_OPS_INDEX_ED448     8
+#define ATTR_OPS_INDEX_ED448     9
 
     /* Curve25519 key bytes size is always 32 bytes*/
 #define KEY_SIZE_BYTES_25519 UL(32)
@@ -596,6 +598,52 @@ const struct tee_cryp_obj_type_attrs tee_cryp_obj_mldsa_keypair_attrs[] = {
 	},
 };
 
+static
+const struct tee_cryp_obj_type_attrs tee_cryp_obj_mlkem_pub_key_attrs[] = {
+	{
+	.attr_id = TEE_ATTR_MLKEM_PUBLIC_VALUE,
+	.flags = TEE_TYPE_ATTR_REQUIRED,
+	.ops_index = ATTR_OPS_INDEX_PQC_BUF,
+	RAW_DATA(struct mlkem_public_key, ek)
+	},
+};
+
+/*
+ * A key pair is given by its seed or by its decapsulation and encapsulation
+ * keys, see populate_mlkem_keypair().
+ */
+static
+const struct tee_cryp_obj_type_attrs tee_cryp_obj_mlkem_keypair_attrs[] = {
+	{
+	.attr_id = TEE_ATTR_MLKEM_IS_SEED,
+	.flags = TEE_TYPE_ATTR_OPTIONAL,
+	.ops_index = ATTR_OPS_INDEX_MLKEM_IS_SEED,
+	.raw_offs = 0,
+	.raw_size = sizeof(struct mlkem_keypair),
+	},
+
+	{
+	.attr_id = TEE_ATTR_MLKEM_SEED,
+	.flags = TEE_TYPE_ATTR_OPTIONAL,
+	.ops_index = ATTR_OPS_INDEX_PQC_BUF,
+	RAW_DATA(struct mlkem_keypair, seed)
+	},
+
+	{
+	.attr_id = TEE_ATTR_MLKEM_PRIVATE_VALUE,
+	.flags = TEE_TYPE_ATTR_OPTIONAL,
+	.ops_index = ATTR_OPS_INDEX_PQC_BUF,
+	RAW_DATA(struct mlkem_keypair, dk)
+	},
+
+	{
+	.attr_id = TEE_ATTR_MLKEM_PUBLIC_VALUE,
+	.flags = TEE_TYPE_ATTR_OPTIONAL,
+	.ops_index = ATTR_OPS_INDEX_PQC_BUF,
+	RAW_DATA(struct mlkem_keypair, ek)
+	},
+};
+
 struct tee_cryp_obj_type_props {
 	TEE_ObjectType obj_type;
 	uint16_t min_size;	/* may not be smaller than this */
@@ -796,6 +844,15 @@ static const struct tee_cryp_obj_type_props tee_cryp_obj_props[] = {
 	PROP(TEE_TYPE_MLDSA_KEYPAIR, 1, 44, 87,
 	     sizeof(struct mldsa_keypair),
 	     tee_cryp_obj_mldsa_keypair_attrs),
+
+	/* Sizes are the parameter sets 512, 768 and 1024 */
+	PROP(TEE_TYPE_MLKEM_PUBLIC_KEY, 1, 512, 1024,
+	     sizeof(struct mlkem_public_key),
+	     tee_cryp_obj_mlkem_pub_key_attrs),
+
+	PROP(TEE_TYPE_MLKEM_KEYPAIR, 1, 512, 1024,
+	     sizeof(struct mlkem_keypair),
+	     tee_cryp_obj_mlkem_keypair_attrs),
 };
 
 struct attr_ops {
@@ -1587,6 +1644,81 @@ static void op_attr_mldsa_sk_clear(void *attr __unused)
 {
 }
 
+/*
+ * TEE_ATTR_MLKEM_IS_SEED: a = 1 if the key pair is known by its seed, b = 0.
+ * populate_mlkem_keypair() checks a given value against the other
+ * attributes.
+ */
+static TEE_Result op_attr_mlkem_is_seed_from_user(void *attr __unused,
+						  const void *buffer,
+						  size_t size)
+{
+	uint32_t v[2] = { };
+
+	if (size != sizeof(v))
+		return TEE_ERROR_GENERIC; /* "can't happen" */
+	memcpy(v, buffer, sizeof(v));
+	if (v[0] > 1 || v[1])
+		return TEE_ERROR_BAD_PARAMETERS;
+	return TEE_SUCCESS;
+}
+
+static TEE_Result op_attr_mlkem_is_seed_to_user(void *attr,
+						struct ts_session *sess __unused,
+						void *buffer, uint64_t *size)
+{
+	struct mlkem_keypair *key = attr;
+	uint32_t value[2] = { key->has_seed };
+	TEE_Result res = TEE_ERROR_GENERIC;
+	uint64_t s = 0;
+
+	res = copy_from_user(&s, size, sizeof(s));
+	if (res != TEE_SUCCESS)
+		return res;
+
+	if (s < sizeof(value) || !buffer)
+		return TEE_ERROR_SHORT_BUFFER;
+
+	return copy_to_user(buffer, value, sizeof(value));
+}
+
+static TEE_Result op_attr_mlkem_is_seed_to_binary(void *attr, void *data,
+						  size_t data_len,
+						  size_t *offs)
+{
+	struct mlkem_keypair *key = attr;
+
+	return op_u32_to_binary_helper(key->has_seed, data, data_len, offs);
+}
+
+static bool op_attr_mlkem_is_seed_from_binary(void *attr, const void *data,
+					      size_t data_len, size_t *offs)
+{
+	struct mlkem_keypair *key = attr;
+	uint32_t v = 0;
+
+	if (!op_u32_from_binary_helper(&v, data, data_len, offs) || v > 1)
+		return false;
+	key->has_seed = v;
+	return true;
+}
+
+static TEE_Result op_attr_mlkem_is_seed_from_obj(void *attr, void *src_attr)
+{
+	struct mlkem_keypair *key = attr;
+	struct mlkem_keypair *src = src_attr;
+
+	key->has_seed = src->has_seed;
+	return TEE_SUCCESS;
+}
+
+static void op_attr_mlkem_is_seed_clear(void *attr)
+{
+	struct mlkem_keypair *key = attr;
+
+	key->has_seed = false;
+}
+
 static const struct attr_ops attr_ops[] = {
 	[ATTR_OPS_INDEX_SECRET] = {
 		.from_user = op_attr_secret_value_from_user,
@@ -1644,6 +1776,15 @@ static const struct attr_ops attr_ops[] = {
 		.from_obj = op_attr_mldsa_sk_from_obj,
 		.free = op_attr_mldsa_sk_clear,	/* not a typo */
 		.clear = op_attr_mldsa_sk_clear,
+	},
+	[ATTR_OPS_INDEX_MLKEM_IS_SEED] = {
+		.from_user = op_attr_mlkem_is_seed_from_user,
+		.to_user = op_attr_mlkem_is_seed_to_user,
+		.to_binary = op_attr_mlkem_is_seed_to_binary,
+		.from_binary = op_attr_mlkem_is_seed_from_binary,
+		.from_obj = op_attr_mlkem_is_seed_from_obj,
+		.free = op_attr_mlkem_is_seed_clear, /* not a typo */
+		.clear = op_attr_mlkem_is_seed_clear,
 	},
 };
 
@@ -1991,6 +2132,9 @@ TEE_Result tee_obj_attr_copy_from(struct tee_obj *o, const struct tee_obj *src)
 		} else if (o->info.objectType == TEE_TYPE_MLDSA_PUBLIC_KEY) {
 			if (src->info.objectType != TEE_TYPE_MLDSA_KEYPAIR)
 				return TEE_ERROR_BAD_PARAMETERS;
+		} else if (o->info.objectType == TEE_TYPE_MLKEM_PUBLIC_KEY) {
+			if (src->info.objectType != TEE_TYPE_MLKEM_KEYPAIR)
+				return TEE_ERROR_BAD_PARAMETERS;
 		} else {
 			return TEE_ERROR_BAD_PARAMETERS;
 		}
@@ -2149,6 +2293,13 @@ TEE_Result tee_obj_set_type(struct tee_obj *o, uint32_t obj_type,
 		break;
 	case TEE_TYPE_MLDSA_PUBLIC_KEY:
 		res = crypto_acipher_alloc_mldsa_public_key(o->attr,
+							    max_key_size);
+		break;
+	case TEE_TYPE_MLKEM_KEYPAIR:
+		res = crypto_acipher_alloc_mlkem_keypair(o->attr, max_key_size);
+		break;
+	case TEE_TYPE_MLKEM_PUBLIC_KEY:
+		res = crypto_acipher_alloc_mlkem_public_key(o->attr,
 							    max_key_size);
 		break;
 	default:
@@ -2565,6 +2716,89 @@ out:
 	return res;
 }
 
+static uint32_t attr_bit(const struct tee_cryp_obj_type_props *type_props,
+			 uint32_t attr_id)
+{
+	int idx = tee_svc_cryp_obj_find_type_attr_idx(attr_id, type_props);
+
+	assert(idx >= 0);
+	return BIT32(idx);
+}
+
+/*
+ * GP v1.4: an ML-KEM key pair is given either by TEE_ATTR_MLKEM_SEED, with
+ * TEE_ATTR_MLKEM_IS_SEED = TRUE, or by TEE_ATTR_MLKEM_PRIVATE_VALUE and
+ * TEE_ATTR_MLKEM_PUBLIC_VALUE, with TEE_ATTR_MLKEM_IS_SEED = FALSE.
+ * TEE_ATTR_MLKEM_IS_SEED may be left out, and so may the encapsulation key
+ * of an expanded key pair, as the decapsulation key embeds it. An expanded
+ * key pair is checked as FIPS 203 section 7.3 requires.
+ *
+ * As PKCS#11 v3.2 allows, the seed may also come with the decapsulation
+ * and/or encapsulation key, which must then be the ones derived from it.
+ */
+static TEE_Result
+populate_mlkem_keypair(struct tee_obj *o,
+		       const struct tee_cryp_obj_type_props *type_props,
+		       const TEE_Attribute *attrs, uint32_t attr_count)
+{
+	uint32_t seed_bit = attr_bit(type_props, TEE_ATTR_MLKEM_SEED);
+	uint32_t is_seed_bit = attr_bit(type_props, TEE_ATTR_MLKEM_IS_SEED);
+	uint32_t dk_bit = attr_bit(type_props, TEE_ATTR_MLKEM_PRIVATE_VALUE);
+	uint32_t ek_bit = attr_bit(type_props, TEE_ATTR_MLKEM_PUBLIC_VALUE);
+	struct mlkem_keypair *key = o->attr;
+	TEE_Result res = TEE_ERROR_GENERIC;
+	bool from_seed = o->have_attrs & seed_bit;
+	uint8_t *dk = NULL;
+	uint8_t *ek = NULL;
+	size_t n = 0;
+
+	for (n = 0; n < attr_count; n++)
+		if (attrs[n].attributeID == TEE_ATTR_MLKEM_IS_SEED &&
+		    attrs[n].content.value.a != from_seed)
+			return TEE_ERROR_BAD_PARAMETERS;
+
+	if (from_seed) {
+		/* Keys given along with the seed must be the derived ones */
+		if (o->have_attrs & dk_bit) {
+			dk = malloc(key->dk.len);
+			if (!dk)
+				return TEE_ERROR_OUT_OF_MEMORY;
+			memcpy(dk, key->dk.data, key->dk.len);
+		}
+		if (o->have_attrs & ek_bit) {
+			ek = malloc(key->ek.len);
+			if (!ek) {
+				free_wipe(dk);
+				return TEE_ERROR_OUT_OF_MEMORY;
+			}
+			memcpy(ek, key->ek.data, key->ek.len);
+		}
+		res = crypto_acipher_mlkem_key_from_seed(key);
+		if (!res && dk &&
+		    consttime_memcmp(dk, key->dk.data, key->dk.len))
+			res = TEE_ERROR_BAD_PARAMETERS;
+		/* Public data, no need for a constant-time comparison */
+		if (!res && ek && memcmp(ek, key->ek.data, key->ek.len))
+			res = TEE_ERROR_BAD_PARAMETERS;
+		free_wipe(dk);
+		free(ek);
+	} else {
+		if (!(o->have_attrs & dk_bit))
+			return TEE_ERROR_BAD_PARAMETERS;
+		key->has_seed = false;
+		if (o->have_attrs & ek_bit)
+			res = crypto_acipher_mlkem_check_keypair(key);
+		else
+			res = crypto_acipher_mlkem_derive_public_key(key);
+	}
+	if (res != TEE_SUCCESS)
+		return res;
+
+	o->have_attrs |= is_seed_bit | dk_bit | ek_bit;
+	o->info.objectSize = key->param_set;
+	return TEE_SUCCESS;
+}
+
 static TEE_Result tee_svc_cryp_obj_populate_type(
 		struct tee_obj *o,
 		const struct tee_cryp_obj_type_props *type_props,
@@ -2713,6 +2947,17 @@ static TEE_Result tee_svc_cryp_obj_populate_type(
 	}
 	case TEE_TYPE_MLDSA_KEYPAIR:
 		return populate_mldsa_keypair(o, type_props);
+	case TEE_TYPE_MLKEM_PUBLIC_KEY: {
+		struct mlkem_public_key *key = o->attr;
+
+		/* FIPS 203 section 7.2 */
+		res = crypto_acipher_mlkem_check_public_key(key);
+		if (res == TEE_SUCCESS)
+			o->info.objectSize = key->param_set;
+		return res;
+	}
+	case TEE_TYPE_MLKEM_KEYPAIR:
+		return populate_mlkem_keypair(o, type_props, attrs, attr_count);
 	default:
 		return TEE_SUCCESS;
 	}
@@ -3040,6 +3285,29 @@ static TEE_Result tee_svc_obj_generate_key_mldsa(struct tee_obj *o,
 	set_attribute(o, type_props, TEE_ATTR_MLDSA_PRIVATE_VALUE);
 	set_attribute(o, type_props, TEE_ATTR_MLDSA_PUBLIC_VALUE);
 	set_attribute(o, type_props, TEE_ATTR_MLDSA_PRIVATE_KEY);
+	return TEE_SUCCESS;
+}
+
+static TEE_Result tee_svc_obj_generate_key_mlkem(struct tee_obj *o,
+				     const struct tee_cryp_obj_type_props
+							*type_props,
+				     uint32_t key_size)
+{
+	struct mlkem_keypair *key = o->attr;
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	/* The buffers are sized for the parameter set of the object */
+	if (key_size != key->param_set)
+		return TEE_ERROR_NOT_SUPPORTED;
+
+	res = crypto_acipher_gen_mlkem_key(key);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	set_attribute(o, type_props, TEE_ATTR_MLKEM_IS_SEED);
+	set_attribute(o, type_props, TEE_ATTR_MLKEM_SEED);
+	set_attribute(o, type_props, TEE_ATTR_MLKEM_PRIVATE_VALUE);
+	set_attribute(o, type_props, TEE_ATTR_MLKEM_PUBLIC_VALUE);
 	return TEE_SUCCESS;
 }
 
@@ -3606,6 +3874,12 @@ TEE_Result syscall_obj_generate_key(unsigned long obj, unsigned long key_size,
 			goto out;
 		break;
 
+	case TEE_TYPE_MLKEM_KEYPAIR:
+		res = tee_svc_obj_generate_key_mlkem(o, type_props, key_size);
+		if (res != TEE_SUCCESS)
+			goto out;
+		break;
+
 	default:
 		res = TEE_ERROR_BAD_FORMAT;
 	}
@@ -3775,6 +4049,14 @@ static TEE_Result tee_svc_cryp_check_key_type(const struct tee_obj *o,
 			req_key_type = TEE_TYPE_MLDSA_PUBLIC_KEY;
 		else if (mode == TEE_MODE_SIGN)
 			req_key_type = TEE_TYPE_MLDSA_KEYPAIR;
+		else
+			return TEE_ERROR_BAD_PARAMETERS;
+		break;
+	case TEE_MAIN_ALGO_MLKEM:
+		if (mode == TEE_MODE_ENCAPSULATE)
+			req_key_type = TEE_TYPE_MLKEM_PUBLIC_KEY;
+		else if (mode == TEE_MODE_DECAPSULATE)
+			req_key_type = TEE_TYPE_MLKEM_KEYPAIR;
 		else
 			return TEE_ERROR_BAD_PARAMETERS;
 		break;
@@ -3986,6 +4268,12 @@ TEE_Result syscall_cryp_state_alloc(unsigned long algo, unsigned long mode,
 			if (key1 == 0 || key2 != 0)
 				res = TEE_ERROR_BAD_PARAMETERS;
 		}
+		break;
+	case TEE_OPERATION_ENCAPSULATE:
+		/* Also TEE_OPERATION_DECAPSULATE, which is selected by mode */
+		if ((mode != TEE_MODE_ENCAPSULATE &&
+		     mode != TEE_MODE_DECAPSULATE) || key1 == 0 || key2 != 0)
+			res = TEE_ERROR_BAD_PARAMETERS;
 		break;
 	default:
 		res = TEE_ERROR_NOT_SUPPORTED;
@@ -5249,6 +5537,208 @@ ecdh_out:
 
 out:
 	free_wipe(params);
+	return res;
+}
+
+/*
+ * The session key of TEE_EncapsulateKey() and TEE_DecapsulateKey(): an
+ * uninitialized transient secret key object of key_size bits, which must be
+ * the size of the shared secret.
+ */
+static TEE_Result get_session_key(struct user_ta_ctx *utc, unsigned long obj,
+				  unsigned long key_size, size_t ss_size,
+				  struct tee_obj **so)
+{
+	const struct tee_cryp_obj_type_props *type_props = NULL;
+	struct tee_cryp_obj_secret *sk = NULL;
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	res = tee_obj_get(utc, uref_to_vaddr(obj), so);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	if ((*so)->info.handleFlags & (TEE_HANDLE_FLAG_INITIALIZED |
+				       TEE_HANDLE_FLAG_PERSISTENT))
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	type_props = tee_svc_find_type_props((*so)->info.objectType);
+	if (!type_props ||
+	    type_props->type_attrs != tee_cryp_obj_secret_value_attrs)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	if (key_size != ss_size * 8 ||
+	    check_key_size(type_props, key_size) ||
+	    key_size > (*so)->info.maxObjectSize)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	sk = (*so)->attr;
+	if (sk->alloc_size < ss_size)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	return TEE_SUCCESS;
+}
+
+static void set_session_key(struct tee_obj *so, const uint8_t *ss,
+			    size_t ss_size)
+{
+	const struct tee_cryp_obj_type_props *type_props = NULL;
+	struct tee_cryp_obj_secret *sk = so->attr;
+
+	type_props = tee_svc_find_type_props(so->info.objectType);
+	memcpy(sk + 1, ss, ss_size);
+	sk->key_size = ss_size;
+	so->info.objectSize = ss_size * 8;
+	so->info.handleFlags |= TEE_HANDLE_FLAG_INITIALIZED;
+	set_attribute(so, type_props, TEE_ATTR_SECRET_VALUE);
+}
+
+static TEE_Result get_kem_state(struct ts_session *sess, unsigned long state,
+				uint32_t mode, struct tee_cryp_state **cs,
+				struct tee_obj **ko)
+{
+	struct user_ta_ctx *utc = to_user_ta_ctx(sess->ctx);
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	res = tee_svc_cryp_get_state(sess, uref_to_vaddr(state), cs);
+	if (res != TEE_SUCCESS)
+		return res;
+	if ((*cs)->algo != TEE_ALG_MLKEM || (*cs)->mode != mode)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	res = tee_obj_get(utc, (*cs)->key1, ko);
+	if (res != TEE_SUCCESS)
+		return res;
+	if (!((*ko)->info.handleFlags & TEE_HANDLE_FLAG_INITIALIZED))
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	return tee_svc_cryp_check_key_type(*ko, (*cs)->algo, (*cs)->mode);
+}
+
+TEE_Result syscall_asymm_encapsulate(unsigned long state,
+				     const struct utee_attribute *usr_params
+								__unused,
+				     unsigned long num_params,
+				     unsigned long key_size, void *ct,
+				     uint64_t *ct_len, unsigned long obj)
+{
+	struct ts_session *sess = ts_get_current_session();
+	struct user_ta_ctx *utc = to_user_ta_ctx(sess->ctx);
+	uint8_t ss[MLKEM_SHARED_SECRET_SIZE] = { };
+	struct tee_cryp_state *cs = NULL;
+	struct mlkem_public_key *key = NULL;
+	TEE_Result res = TEE_ERROR_GENERIC;
+	struct tee_obj *ko = NULL;
+	struct tee_obj *so = NULL;
+	uint8_t *buf = NULL;
+	size_t dlen = 0;
+	size_t sz = 0;
+
+	res = get_kem_state(sess, state, TEE_MODE_ENCAPSULATE, &cs, &ko);
+	if (res != TEE_SUCCESS)
+		return res;
+	key = ko->attr;
+
+	/* ML-KEM takes no operation parameters */
+	if (num_params)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	res = get_session_key(utc, obj, key_size, sizeof(ss), &so);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	ct = memtag_strip_tag(ct);
+	res = get_user_u64_as_size_t(&dlen, ct_len);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	sz = crypto_mlkem_ct_size(key->param_set);
+	if (!sz)
+		return TEE_ERROR_BAD_STATE;
+	if (dlen < sz) {
+		res = TEE_ERROR_SHORT_BUFFER;
+		goto out;
+	}
+
+	res = vm_check_access_rights(&utc->uctx,
+				     TEE_MEMORY_ACCESS_WRITE |
+				     TEE_MEMORY_ACCESS_ANY_OWNER,
+				     (uaddr_t)ct, sz);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	buf = malloc(sz);
+	if (!buf)
+		return TEE_ERROR_OUT_OF_MEMORY;
+
+	res = crypto_acipher_mlkem_encaps(key, buf, &sz, ss);
+	if (res == TEE_ERROR_BAD_PARAMETERS)
+		res = TEE_ERROR_INVALID_PUBLIC_KEY;
+	if (res == TEE_SUCCESS)
+		res = copy_to_user(ct, buf, sz);
+	if (res == TEE_SUCCESS)
+		set_session_key(so, ss, sizeof(ss));
+
+	free(buf);
+	memzero_explicit(ss, sizeof(ss));
+out:
+	if (res == TEE_SUCCESS || res == TEE_ERROR_SHORT_BUFFER) {
+		TEE_Result res2 = put_user_u64(ct_len, sz);
+
+		if (res2 != TEE_SUCCESS)
+			return res2;
+	}
+	return res;
+}
+
+TEE_Result syscall_asymm_decapsulate(unsigned long state,
+				     const struct utee_attribute *usr_params
+								__unused,
+				     unsigned long num_params,
+				     unsigned long key_size, const void *ct,
+				     size_t ct_len, unsigned long obj)
+{
+	struct ts_session *sess = ts_get_current_session();
+	struct user_ta_ctx *utc = to_user_ta_ctx(sess->ctx);
+	uint8_t ss[MLKEM_SHARED_SECRET_SIZE] = { };
+	struct tee_cryp_state *cs = NULL;
+	struct mlkem_keypair *key = NULL;
+	TEE_Result res = TEE_ERROR_GENERIC;
+	struct tee_obj *ko = NULL;
+	struct tee_obj *so = NULL;
+	uint8_t *buf = NULL;
+
+	res = get_kem_state(sess, state, TEE_MODE_DECAPSULATE, &cs, &ko);
+	if (res != TEE_SUCCESS)
+		return res;
+	key = ko->attr;
+
+	/* ML-KEM takes no operation parameters */
+	if (num_params)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	res = get_session_key(utc, obj, key_size, sizeof(ss), &so);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	/*
+	 * Implicit rejection: any ciphertext of the right length yields a
+	 * key. Only a wrong length is reported.
+	 */
+	if (ct_len != crypto_mlkem_ct_size(key->param_set))
+		return TEE_ERROR_CIPHERTEXT_INVALID;
+
+	/* The ciphertext is copied to the core heap */
+	buf = malloc(ct_len);
+	if (!buf)
+		return TEE_ERROR_OUT_OF_MEMORY;
+	res = copy_from_user(buf, memtag_strip_tag_const(ct), ct_len);
+	if (res == TEE_SUCCESS)
+		res = crypto_acipher_mlkem_decaps(key, buf, ct_len, ss);
+	if (res == TEE_SUCCESS)
+		set_session_key(so, ss, sizeof(ss));
+
+	free(buf);
+	memzero_explicit(ss, sizeof(ss));
 	return res;
 }
 
