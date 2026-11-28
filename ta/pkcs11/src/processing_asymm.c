@@ -39,6 +39,19 @@ bool processing_is_tee_asymm(uint32_t proc_id)
 	case PKCS11_CKM_SHA256_RSA_PKCS_PSS:
 	case PKCS11_CKM_SHA384_RSA_PKCS_PSS:
 	case PKCS11_CKM_SHA512_RSA_PKCS_PSS:
+	/* ML-DSA */
+	case PKCS11_CKM_ML_DSA:
+	case PKCS11_CKM_HASH_ML_DSA:
+	case PKCS11_CKM_HASH_ML_DSA_SHA224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA512:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_512:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE128:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE256:
 	/* EC flavors */
 	case PKCS11_CKM_EDDSA:
 	case PKCS11_CKM_ECDSA:
@@ -102,6 +115,18 @@ pkcs2tee_algorithm(uint32_t *tee_id, uint32_t *tee_hash_id,
 		{ PKCS11_CKM_ECDSA_SHA512, 1, TEE_ALG_SHA512 },
 		{ PKCS11_CKM_ECDH1_DERIVE, 1, 0 },
 		{ PKCS11_CKM_EDDSA, TEE_ALG_ED25519, 0 },
+		{ PKCS11_CKM_ML_DSA, TEE_ALG_MLDSA, 0 },
+		{ PKCS11_CKM_HASH_ML_DSA, TEE_ALG_MLDSA, 0 },
+		{ PKCS11_CKM_HASH_ML_DSA_SHA224, TEE_ALG_MLDSA, TEE_ALG_SHA224 },
+		{ PKCS11_CKM_HASH_ML_DSA_SHA256, TEE_ALG_MLDSA, TEE_ALG_SHA256 },
+		{ PKCS11_CKM_HASH_ML_DSA_SHA384, TEE_ALG_MLDSA, TEE_ALG_SHA384 },
+		{ PKCS11_CKM_HASH_ML_DSA_SHA512, TEE_ALG_MLDSA, TEE_ALG_SHA512 },
+		{ PKCS11_CKM_HASH_ML_DSA_SHA3_224, TEE_ALG_MLDSA, TEE_ALG_SHA3_224 },
+		{ PKCS11_CKM_HASH_ML_DSA_SHA3_256, TEE_ALG_MLDSA, TEE_ALG_SHA3_256 },
+		{ PKCS11_CKM_HASH_ML_DSA_SHA3_384, TEE_ALG_MLDSA, TEE_ALG_SHA3_384 },
+		{ PKCS11_CKM_HASH_ML_DSA_SHA3_512, TEE_ALG_MLDSA, TEE_ALG_SHA3_512 },
+		{ PKCS11_CKM_HASH_ML_DSA_SHAKE128, TEE_ALG_MLDSA, TEE_ALG_SHAKE128 },
+		{ PKCS11_CKM_HASH_ML_DSA_SHAKE256, TEE_ALG_MLDSA, TEE_ALG_SHAKE256 },
 	};
 	size_t n = 0;
 	enum pkcs11_rc rc = PKCS11_CKR_GENERAL_ERROR;
@@ -209,6 +234,12 @@ static enum pkcs11_rc pkcs2tee_key_type(uint32_t *tee_type,
 		if (class != PKCS11_CKO_PRIVATE_KEY)
 			return PKCS11_CKR_KEY_TYPE_INCONSISTENT;
 		*tee_type = TEE_TYPE_X25519_KEYPAIR;
+		break;
+	case PKCS11_CKK_ML_DSA:
+		if (class == PKCS11_CKO_PRIVATE_KEY)
+			*tee_type = TEE_TYPE_MLDSA_KEYPAIR;
+		else
+			*tee_type = TEE_TYPE_MLDSA_PUBLIC_KEY;
 		break;
 	default:
 		TEE_Panic(type);
@@ -384,6 +415,10 @@ static enum pkcs11_rc load_tee_key(struct pkcs11_session *session,
 		rc = load_tee_x25519_key_attrs(&tee_attrs, &tee_attrs_count,
 					       obj);
 		break;
+	case PKCS11_CKK_ML_DSA:
+		rc = load_tee_mldsa_key_attrs(&tee_attrs, &tee_attrs_count,
+					      obj);
+		break;
 	default:
 		break;
 	}
@@ -417,6 +452,17 @@ key_ready:
 		DMSG("TEE_SetOperationKey failed, %#"PRIx32, res);
 
 		goto error;
+	}
+
+	/*
+	 * The operation has its own copy of the key. Do not keep large ML-DSA
+	 * keys loaded in the TEE for later operations: they would hold TEE
+	 * core memory for each key used, and when it runs out
+	 * TEE_PopulateTransientObject() panics the TA.
+	 */
+	if (get_key_type(obj->attributes) == PKCS11_CKK_ML_DSA) {
+		TEE_FreeTransientObject(obj->key_handle);
+		obj->key_handle = TEE_HANDLE_NULL;
 	}
 
 	return PKCS11_CKR_OK;
@@ -456,6 +502,20 @@ init_tee_operation(struct pkcs11_session *session,
 		break;
 	case PKCS11_CKM_EDDSA:
 		rc = pkcs2tee_proc_params_eddsa(proc, proc_params);
+		break;
+	case PKCS11_CKM_ML_DSA:
+	case PKCS11_CKM_HASH_ML_DSA:
+	case PKCS11_CKM_HASH_ML_DSA_SHA224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA512:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_512:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE128:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE256:
+		rc = pkcs2tee_proc_params_mldsa(proc, proc_params, obj);
 		break;
 	case PKCS11_CKM_RSA_AES_KEY_WRAP:
 		rc = pkcs2tee_proc_params_rsa_aes_wrap(proc, proc_params);
@@ -525,6 +585,7 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 	struct rsa_oaep_processing_ctx *rsa_oaep_ctx = NULL;
 	struct rsa_pss_processing_ctx *rsa_pss_ctx = NULL;
 	struct eddsa_processing_ctx *eddsa_ctx = NULL;
+	struct mldsa_processing_ctx *mldsa_ctx = NULL;
 	size_t sz = 0;
 
 	if (TEE_PARAM_TYPE_GET(ptypes, 1) == TEE_PARAM_TYPE_MEMREF_INPUT) {
@@ -602,6 +663,22 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 			tee_attrs_count++;
 		}
 		break;
+	case PKCS11_CKM_ML_DSA:
+	case PKCS11_CKM_HASH_ML_DSA:
+	case PKCS11_CKM_HASH_ML_DSA_SHA224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA512:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_512:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE128:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE256:
+		rc = mldsa_tee_attrs(proc, &tee_attrs, &tee_attrs_count);
+		if (rc)
+			goto out;
+		break;
 	case PKCS11_CKM_RSA_PKCS_OAEP:
 		rsa_oaep_ctx = proc->extra_ctx;
 
@@ -664,6 +741,16 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 		case PKCS11_CKM_SHA256_RSA_PKCS_PSS:
 		case PKCS11_CKM_SHA384_RSA_PKCS_PSS:
 		case PKCS11_CKM_SHA512_RSA_PKCS_PSS:
+		case PKCS11_CKM_HASH_ML_DSA_SHA224:
+		case PKCS11_CKM_HASH_ML_DSA_SHA256:
+		case PKCS11_CKM_HASH_ML_DSA_SHA384:
+		case PKCS11_CKM_HASH_ML_DSA_SHA512:
+		case PKCS11_CKM_HASH_ML_DSA_SHA3_224:
+		case PKCS11_CKM_HASH_ML_DSA_SHA3_256:
+		case PKCS11_CKM_HASH_ML_DSA_SHA3_384:
+		case PKCS11_CKM_HASH_ML_DSA_SHA3_512:
+		case PKCS11_CKM_HASH_ML_DSA_SHAKE128:
+		case PKCS11_CKM_HASH_ML_DSA_SHAKE256:
 			assert(proc->tee_op_handle2 != TEE_HANDLE_NULL);
 
 			TEE_DigestUpdate(proc->tee_op_handle2, in_buf, in_size);
@@ -719,6 +806,61 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 			goto out;
 
 		break;
+	case PKCS11_CKM_HASH_ML_DSA_SHA224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA512:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_512:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE128:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE256:
+		assert(proc->tee_op_handle2 != TEE_HANDLE_NULL);
+		mldsa_ctx = proc->extra_ctx;
+
+		/*
+		 * Answer a size query before the hash is finalized: the
+		 * operation stays active for the signing call that follows,
+		 * which must still sign the data given so far.
+		 */
+		if (function == PKCS11_FUNCTION_SIGN &&
+		    out_size < mldsa_ctx->sig_len) {
+			out_size = mldsa_ctx->sig_len;
+			output_data = true;
+			rc = PKCS11_CKR_BUFFER_TOO_SMALL;
+			goto out;
+		}
+
+		/* SHAKE has no digest size, FIPS 204 sets the output length */
+		hash_size = mldsa_prehash_size(proc->tee_hash_algo);
+		hash_buf = TEE_Malloc(hash_size, 0);
+		if (!hash_buf) {
+			rc = PKCS11_CKR_DEVICE_MEMORY;
+			goto out;
+		}
+
+		if (proc->tee_hash_algo == TEE_ALG_SHAKE128 ||
+		    proc->tee_hash_algo == TEE_ALG_SHAKE256) {
+			TEE_DigestUpdate(proc->tee_op_handle2, in_buf,
+					 in_size);
+			res = TEE_DigestExtract(proc->tee_op_handle2,
+						hash_buf, &hash_size);
+			/*
+			 * Leave the operation ready for a new hash like
+			 * TEE_DigestDoFinal() does
+			 */
+			TEE_ResetOperation(proc->tee_op_handle2);
+		} else {
+			res = TEE_DigestDoFinal(proc->tee_op_handle2, in_buf,
+						in_size, hash_buf, &hash_size);
+		}
+
+		rc = tee2pkcs_error(res);
+		if (rc != PKCS11_CKR_OK)
+			goto out;
+
+		break;
 	default:
 		break;
 	}
@@ -730,6 +872,33 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 
 	/* First determine amount of bytes for signing operation */
 	switch (proc->mecha_type) {
+	case PKCS11_CKM_ML_DSA:
+	case PKCS11_CKM_HASH_ML_DSA:
+	case PKCS11_CKM_HASH_ML_DSA_SHA224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA512:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_512:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE128:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE256:
+		mldsa_ctx = proc->extra_ctx;
+
+		/* CKM_HASH_ML_DSA signs a hash given by the client */
+		if (proc->mecha_type == PKCS11_CKM_HASH_ML_DSA &&
+		    in_size != mldsa_prehash_size(mldsa_ctx->prehash)) {
+			rc = PKCS11_CKR_DATA_LEN_RANGE;
+			goto out;
+		}
+
+		if (function == PKCS11_FUNCTION_VERIFY &&
+		    in2_size != mldsa_ctx->sig_len) {
+			rc = PKCS11_CKR_SIGNATURE_LEN_RANGE;
+			goto out;
+		}
+		break;
 	case PKCS11_CKM_ECDSA:
 		sz = ecdsa_get_input_max_byte_size(proc->tee_op_handle);
 		if (!in_size || !sz) {
@@ -808,6 +977,8 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 	switch (proc->mecha_type) {
 	case PKCS11_CKM_ECDSA:
 	case PKCS11_CKM_EDDSA:
+	case PKCS11_CKM_ML_DSA:
+	case PKCS11_CKM_HASH_ML_DSA:
 	case PKCS11_CKM_RSA_PKCS:
 	case PKCS11_CKM_RSA_PKCS_OAEP:
 	case PKCS11_CKM_RSA_PKCS_PSS:
@@ -1015,6 +1186,16 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 	case PKCS11_CKM_SHA256_RSA_PKCS_PSS:
 	case PKCS11_CKM_SHA384_RSA_PKCS_PSS:
 	case PKCS11_CKM_SHA512_RSA_PKCS_PSS:
+	case PKCS11_CKM_HASH_ML_DSA_SHA224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA512:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_512:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE128:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE256:
 		/* For operations having hash operation use calculated hash */
 		switch (function) {
 		case PKCS11_FUNCTION_SIGN:

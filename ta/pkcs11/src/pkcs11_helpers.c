@@ -530,6 +530,7 @@ bool key_type_is_asymm_key(uint32_t id)
 	case PKCS11_CKK_EC:
 	case PKCS11_CKK_EC_EDWARDS:
 	case PKCS11_CKK_EC_MONTGOMERY:
+	case PKCS11_CKK_ML_DSA:
 	case PKCS11_CKK_RSA:
 		return true;
 	default:
