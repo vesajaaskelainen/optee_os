@@ -72,6 +72,11 @@ struct tee_cryp_obj_secret {
 	 */
 };
 
+/*
+ * TEE_TYPE_ATTR_OPTIONAL: may be given on populate, independently of other
+ * attributes. Which combinations make a valid key is then up to the
+ * object type's check, see tee_svc_cryp_obj_populate_type().
+ */
 #define TEE_TYPE_ATTR_OPTIONAL		BIT(0)
 #define TEE_TYPE_ATTR_REQUIRED		BIT(1)
 #define TEE_TYPE_ATTR_OPTIONAL_GROUP	BIT(2)
@@ -1919,6 +1924,7 @@ static TEE_Result tee_svc_cryp_check_attr(enum attr_usage usage,
 	bool all_opt_needed = false;
 	uint32_t req_attrs = 0;
 	uint32_t opt_grp_attrs = 0;
+	uint32_t opt_attrs = 0;
 	uint32_t attrs_found = 0;
 	size_t n = 0;
 	uint32_t bit = 0;
@@ -1947,6 +1953,9 @@ static TEE_Result tee_svc_cryp_check_attr(enum attr_usage usage,
 			req_attrs |= bit;
 		else if (flags & opt_flag)
 			opt_grp_attrs |= bit;
+		else if (usage == ATTR_USAGE_POPULATE &&
+			 (flags & TEE_TYPE_ATTR_OPTIONAL))
+			opt_attrs |= bit;
 	}
 
 	/*
@@ -1972,7 +1981,7 @@ static TEE_Result tee_svc_cryp_check_attr(enum attr_usage usage,
 		 * Attribute not defined in current object type for this
 		 * usage.
 		 */
-		if (!(bit & (req_attrs | opt_grp_attrs)))
+		if (!(bit & (req_attrs | opt_grp_attrs | opt_attrs)))
 			return TEE_ERROR_ITEM_NOT_FOUND;
 
 		attrs_found |= bit;
