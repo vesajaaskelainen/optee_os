@@ -190,6 +190,9 @@ size_t get_object_key_bit_size(struct pkcs11_object *obj)
 			return 0;
 
 		return X25519_KEY_BITS;
+	case PKCS11_CKK_ML_DSA:
+		/* The TEE key size is the parameter set: 44, 65 or 87 */
+		return mldsa_get_tee_key_size(attrs);
 	default:
 		TEE_Panic(0);
 		return 0;
@@ -563,6 +566,9 @@ enum pkcs11_rc entry_generate_key_pair(struct pkcs11_client *client,
 	switch (proc_params->id) {
 	case PKCS11_CKM_EC_EDWARDS_KEY_PAIR_GEN:
 		rc = generate_eddsa_keys(proc_params, &pub_head, &priv_head);
+		break;
+	case PKCS11_CKM_ML_DSA_KEY_PAIR_GEN:
+		rc = generate_mldsa_keys(proc_params, &pub_head, &priv_head);
 		break;
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 		rc = generate_ec_keys(proc_params, &pub_head, &priv_head);

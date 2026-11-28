@@ -77,6 +77,23 @@ struct eddsa_processing_ctx {
 	uint8_t ctx[];
 };
 
+/**
+ * ML-DSA processing context
+ *
+ * @hedge: Hedge variant, PKCS11_CKH_*
+ * @prehash: TEE hash algorithm for HashML-DSA, 0 for pure ML-DSA
+ * @sig_len: Signature length for the key's parameter set
+ * @ctx_len: Length of the context string
+ * @ctx: Context string
+ */
+struct mldsa_processing_ctx {
+	uint32_t hedge;
+	uint32_t prehash;
+	uint32_t sig_len;
+	uint32_t ctx_len;
+	uint8_t ctx[];
+};
+
 /*
  * Entry points from PKCS11 TA invocation commands
  */
@@ -264,6 +281,31 @@ enum pkcs11_rc generate_ec_keys(struct pkcs11_attribute_head *proc_params,
 enum pkcs11_rc generate_eddsa_keys(struct pkcs11_attribute_head *proc_params,
 				   struct obj_attrs **pub_head,
 				   struct obj_attrs **priv_head);
+
+/*
+ * ML-DSA crypto algorithm specific functions
+ */
+size_t mldsa_get_tee_key_size(struct obj_attrs *attrs);
+
+enum pkcs11_rc mldsa_check_imported_attrs(struct obj_attrs *attrs);
+
+enum pkcs11_rc load_tee_mldsa_key_attrs(TEE_Attribute **tee_attrs,
+					size_t *tee_count,
+					struct pkcs11_object *obj);
+
+enum pkcs11_rc generate_mldsa_keys(struct pkcs11_attribute_head *proc_params,
+				   struct obj_attrs **pub_head,
+				   struct obj_attrs **priv_head);
+
+enum pkcs11_rc
+pkcs2tee_proc_params_mldsa(struct active_processing *proc,
+			   struct pkcs11_attribute_head *proc_params,
+			   struct pkcs11_object *obj);
+
+enum pkcs11_rc mldsa_tee_attrs(struct active_processing *proc,
+			       TEE_Attribute **tee_attrs, size_t *count);
+
+size_t mldsa_prehash_size(uint32_t tee_hash_algo);
 
 size_t ecdsa_get_input_max_byte_size(TEE_OperationHandle op);
 

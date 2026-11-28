@@ -4,6 +4,10 @@ CFG_PKCS11_TA_ALLOW_DIGEST_KEY ?= y
 # Enable PKCS#11 TA's TEE Identity based authentication support
 CFG_PKCS11_TA_AUTH_TEE_IDENTITY ?= y
 
+# When enabled, the token offers the ML-DSA mechanisms of PKCS#11 v3.2. This
+# needs ML-DSA in the TEE core.
+CFG_PKCS11_TA_ML_DSA ?= $(CFG_CRYPTO_MLDSA)
+
 # PKCS#11 TA heap size. Token objects in use are held in the heap; the
 # default leaves room for a few keys and a certificate chain of the largest
 # supported algorithms. It can be lowered for small platforms.

@@ -489,6 +489,21 @@ static const uint32_t eddsa_private_key_opt_or_null[] = {
 	PKCS11_CKA_EC_POINT,
 };
 
+/* PKCS#11 v3.2 ML-DSA and ML-KEM keys (+public/private_key_xxx) */
+static const uint32_t pqc_public_key_mandated[] = {
+	PKCS11_CKA_PARAMETER_SET,
+};
+
+static const uint32_t pqc_public_key_opt_or_null[] = {
+	PKCS11_CKA_VALUE,
+};
+
+static const uint32_t pqc_private_key_opt_or_null[] = {
+	PKCS11_CKA_PARAMETER_SET,
+	PKCS11_CKA_SEED,
+	PKCS11_CKA_VALUE,
+};
+
 static enum pkcs11_rc create_storage_attributes(struct obj_attrs **out,
 						struct obj_attrs *temp)
 {
@@ -801,6 +816,12 @@ static enum pkcs11_rc create_pub_key_attributes(struct obj_attrs **out,
 		mandated_count = ARRAY_SIZE(ec_public_key_mandated);
 		oon_count = ARRAY_SIZE(ec_public_key_opt_or_null);
 		break;
+	case PKCS11_CKK_ML_DSA:
+		mandated = pqc_public_key_mandated;
+		oon = pqc_public_key_opt_or_null;
+		mandated_count = ARRAY_SIZE(pqc_public_key_mandated);
+		oon_count = ARRAY_SIZE(pqc_public_key_opt_or_null);
+		break;
 	default:
 		EMSG("Invalid key type %#"PRIx32"/%s",
 		     get_key_type(*out), id2str_key_type(get_key_type(*out)));
@@ -914,6 +935,10 @@ static enum pkcs11_rc create_priv_key_attributes(struct obj_attrs **out,
 		oon = eddsa_private_key_opt_or_null;
 		mandated_count = ARRAY_SIZE(ec_private_key_mandated);
 		oon_count = ARRAY_SIZE(eddsa_private_key_opt_or_null);
+		break;
+	case PKCS11_CKK_ML_DSA:
+		oon = pqc_private_key_opt_or_null;
+		oon_count = ARRAY_SIZE(pqc_private_key_opt_or_null);
 		break;
 	default:
 		EMSG("Invalid key type %#"PRIx32"/%s",
@@ -1303,6 +1328,10 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 			class = template_class;
 			type = PKCS11_CKK_EC_EDWARDS;
 			break;
+		case PKCS11_CKM_ML_DSA_KEY_PAIR_GEN:
+			class = template_class;
+			type = PKCS11_CKK_ML_DSA;
+			break;
 		case PKCS11_CKM_EC_KEY_PAIR_GEN:
 			class = template_class;
 			type = PKCS11_CKK_EC;
@@ -1468,6 +1497,14 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 			goto out;
 		}
 		break;
+	case PKCS11_CKM_ML_DSA_KEY_PAIR_GEN:
+		if ((get_class(temp) != PKCS11_CKO_PUBLIC_KEY &&
+		     get_class(temp) != PKCS11_CKO_PRIVATE_KEY) ||
+		    get_key_type(temp) != PKCS11_CKK_ML_DSA) {
+			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
+			goto out;
+		}
+		break;
 	case PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN:
 		if ((get_class(temp) != PKCS11_CKO_PUBLIC_KEY &&
 		     get_class(temp) != PKCS11_CKO_PRIVATE_KEY) ||
@@ -1544,12 +1581,18 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 			goto out;
 		rc = create_pub_key_generated_attributes(&attrs, temp,
 							 function);
+		if (!rc && function == PKCS11_FUNCTION_IMPORT &&
+		    get_key_type(attrs) == PKCS11_CKK_ML_DSA)
+			rc = mldsa_check_imported_attrs(attrs);
 		break;
 	case PKCS11_CKO_PRIVATE_KEY:
 		rc = create_priv_key_attributes(&attrs, temp);
 		if (rc)
 			goto out;
 		rc = create_priv_key_hidden_attributes(&attrs, temp, function);
+		if (!rc && function == PKCS11_FUNCTION_IMPORT &&
+		    get_key_type(attrs) == PKCS11_CKK_ML_DSA)
+			rc = mldsa_check_imported_attrs(attrs);
 		break;
 	default:
 		DMSG("Invalid object class %#"PRIx32"/%s",
@@ -1862,6 +1905,7 @@ check_created_attrs_against_processing(uint32_t proc_id,
 	case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 	case PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN:
+	case PKCS11_CKM_ML_DSA_KEY_PAIR_GEN:
 		assert(check_attr_bval(proc_id, head, PKCS11_CKA_LOCAL, true));
 		break;
 	default:
@@ -1893,6 +1937,9 @@ check_created_attrs_against_processing(uint32_t proc_id,
 		break;
 	case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_EC_MONTGOMERY);
+		break;
+	case PKCS11_CKM_ML_DSA_KEY_PAIR_GEN:
+		assert(get_key_type(head) == PKCS11_CKK_ML_DSA);
 		break;
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_EC);
@@ -2069,6 +2116,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 		case PKCS11_CKK_EC:
 		case PKCS11_CKK_EC_EDWARDS:
 		case PKCS11_CKK_EC_MONTGOMERY:
+		case PKCS11_CKK_ML_DSA:
 			break;
 		default:
 			return PKCS11_CKR_TEMPLATE_INCONSISTENT;
@@ -2080,6 +2128,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 		case PKCS11_CKK_EC:
 		case PKCS11_CKK_EC_EDWARDS:
 		case PKCS11_CKK_EC_MONTGOMERY:
+		case PKCS11_CKK_ML_DSA:
 			break;
 		default:
 			return PKCS11_CKR_TEMPLATE_INCONSISTENT;
@@ -2094,6 +2143,8 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 	case PKCS11_CKK_EC:
 	case PKCS11_CKK_EC_EDWARDS:
 	case PKCS11_CKK_EC_MONTGOMERY:
+	/* The parameter set defines the key size */
+	case PKCS11_CKK_ML_DSA:
 		return PKCS11_CKR_OK;
 	default:
 		break;
@@ -2349,6 +2400,33 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
 		}
 		break;
 
+	case PKCS11_CKM_ML_DSA:
+	case PKCS11_CKM_HASH_ML_DSA:
+	case PKCS11_CKM_HASH_ML_DSA_SHA224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA512:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_224:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_256:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_384:
+	case PKCS11_CKM_HASH_ML_DSA_SHA3_512:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE128:
+	case PKCS11_CKM_HASH_ML_DSA_SHAKE256:
+		if (key_type != PKCS11_CKK_ML_DSA) {
+			EMSG("Invalid key %s for mechanism %s",
+			     id2str_type(key_type, key_class),
+			     id2str_proc(proc_id));
+			return PKCS11_CKR_KEY_TYPE_INCONSISTENT;
+		}
+		if (key_class != PKCS11_CKO_PUBLIC_KEY &&
+		    key_class != PKCS11_CKO_PRIVATE_KEY) {
+			EMSG("Invalid key class for mechanism %s",
+			     id2str_proc(proc_id));
+
+			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
+		}
+		break;
+
 	case PKCS11_CKM_EDDSA:
 		if (key_type != PKCS11_CKK_EC_EDWARDS) {
 			EMSG("Invalid key %s for mechanism %s",
@@ -2468,6 +2546,7 @@ bool attribute_is_exportable(struct pkcs11_attribute_head *req_attr,
 	case PKCS11_CKA_EXPONENT_2:
 	case PKCS11_CKA_COEFFICIENT:
 	case PKCS11_CKA_VALUE:
+	case PKCS11_CKA_SEED:
 		boolsize = sizeof(boolval);
 		rc = get_attribute(obj->attributes, PKCS11_CKA_EXTRACTABLE,
 				   &boolval, &boolsize);
