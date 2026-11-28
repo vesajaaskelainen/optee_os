@@ -511,6 +511,17 @@ void __GP11_TEE_DeriveKey(TEE_OperationHandle operation,
 			  const __GP11_TEE_Attribute *params,
 			  uint32_t paramCount, TEE_ObjectHandle derivedKey);
 
+/* Cryptographic Operations API - Key Encapsulation Functions */
+
+TEE_Result TEE_EncapsulateKey(TEE_OperationHandle operation, uint32_t keySize,
+			      const TEE_Attribute *params, uint32_t paramCount,
+			      void *outputBuffer, size_t *bufferLen,
+			      TEE_ObjectHandle sessionKey);
+TEE_Result TEE_DecapsulateKey(TEE_OperationHandle operation, uint32_t keySize,
+			      const TEE_Attribute *params, uint32_t paramCount,
+			      const void *encapsulatedKey, size_t bufferLen,
+			      TEE_ObjectHandle sessionKey);
+
 /* Cryptographic Operations API - Random Number Generation Functions */
 
 void TEE_GenerateRandom(void *randomBuffer, size_t randomBufferLen);

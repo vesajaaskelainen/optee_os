@@ -160,6 +160,19 @@ TEE_Result _utee_asymm_verify(unsigned long state,
 			      unsigned long num_params, const void *data,
 			      size_t data_len, const void *sig, size_t sig_len);
 
+/* obj is the session key object, key_size its size in bits */
+TEE_Result _utee_asymm_encapsulate(unsigned long state,
+				   const struct utee_attribute *params,
+				   unsigned long num_params,
+				   unsigned long key_size, void *ct,
+				   uint64_t *ct_len, unsigned long obj);
+
+TEE_Result _utee_asymm_decapsulate(unsigned long state,
+				   const struct utee_attribute *params,
+				   unsigned long num_params,
+				   unsigned long key_size, const void *ct,
+				   size_t ct_len, unsigned long obj);
+
 /* Persistant Object Functions */
 /* obj is of type TEE_ObjectHandle */
 TEE_Result _utee_storage_obj_open(unsigned long storage_id,

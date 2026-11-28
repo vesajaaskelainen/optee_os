@@ -972,6 +972,93 @@ crypto_acipher_ed25519ctx_verify(struct ed25519_public_key *key __unused,
 }
 #endif
 
+#if !defined(CFG_CRYPTO_MLKEM)
+size_t crypto_mlkem_ek_size(uint32_t param_set __unused)
+{
+	return 0;
+}
+
+size_t crypto_mlkem_dk_size(uint32_t param_set __unused)
+{
+	return 0;
+}
+
+size_t crypto_mlkem_ct_size(uint32_t param_set __unused)
+{
+	return 0;
+}
+
+TEE_Result crypto_acipher_alloc_mlkem_keypair(struct mlkem_keypair *key
+								__unused,
+					      uint32_t param_set __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_acipher_alloc_mlkem_public_key(struct mlkem_public_key *key __unused,
+				      uint32_t param_set __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+void crypto_acipher_free_mlkem_keypair(struct mlkem_keypair *key __unused)
+{
+}
+
+void crypto_acipher_free_mlkem_public_key(struct mlkem_public_key *key
+								__unused)
+{
+}
+
+TEE_Result crypto_acipher_gen_mlkem_key(struct mlkem_keypair *key __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result crypto_acipher_mlkem_key_from_seed(struct mlkem_keypair *key
+								__unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result crypto_acipher_mlkem_check_keypair(struct mlkem_keypair *key
+								__unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result crypto_acipher_mlkem_derive_public_key(struct mlkem_keypair *key
+								__unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_acipher_mlkem_check_public_key(struct mlkem_public_key *key __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result crypto_acipher_mlkem_encaps(struct mlkem_public_key *key __unused,
+				       uint8_t *ct __unused,
+				       size_t *ct_len __unused,
+				       uint8_t ss[MLKEM_SHARED_SECRET_SIZE]
+								__unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result crypto_acipher_mlkem_decaps(struct mlkem_keypair *key __unused,
+				       const uint8_t *ct __unused,
+				       size_t ct_len __unused,
+				       uint8_t ss[MLKEM_SHARED_SECRET_SIZE]
+								__unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+#endif
+
 #if !defined(CFG_CRYPTO_ED448)
 TEE_Result crypto_acipher_alloc_ed448_keypair(struct ed448_keypair *key
 						__unused,
