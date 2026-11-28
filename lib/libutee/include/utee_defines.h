@@ -50,6 +50,8 @@
 #define TEE_MAIN_ALGO_SHAKE256   0xC4 /* OP-TEE extension */
 #define TEE_MAIN_ALGO_X448	 0x49
 #define TEE_MAIN_ALGO_ED448	 0x48 /* From TEE_TYPE_ED448_KEYPAIR */
+#define TEE_MAIN_ALGO_MLDSA	 0x53
+#define TEE_MAIN_ALGO_MLKEM	 0x55
 
 
 #define TEE_CHAIN_MODE_ECB_NOPAD        0x0
@@ -83,6 +85,15 @@ static inline uint32_t __tee_alg_get_class(uint32_t algo)
 		return TEE_OPERATION_ASYMMETRIC_SIGNATURE;
 	if (algo == TEE_ALG_RSAES_PKCS1_OAEP_MGF1_MD5)
 		return TEE_OPERATION_ASYMMETRIC_CIPHER;
+	/* GP v1.4 assigns PQC algorithms IDs in the digest class */
+	if (algo == TEE_ALG_MLDSA)
+		return TEE_OPERATION_ASYMMETRIC_SIGNATURE;
+	/*
+	 * One algorithm for two classes: TEE_OPERATION_DECAPSULATE is
+	 * selected from the mode where the operation is allocated.
+	 */
+	if (algo == TEE_ALG_MLKEM)
+		return TEE_OPERATION_ENCAPSULATE;
 
 	return (algo >> 28) & 0xF; /* Bits [31:28] */
 }
@@ -130,6 +141,10 @@ static inline uint32_t __tee_alg_get_main_alg(uint32_t algo)
 		return TEE_MAIN_ALGO_CHACHA20;
 	case TEE_ALG_POLY1305:
 		return TEE_MAIN_ALGO_POLY1305;
+	case TEE_ALG_MLDSA:
+		return TEE_MAIN_ALGO_MLDSA;
+	case TEE_ALG_MLKEM:
+		return TEE_MAIN_ALGO_MLKEM;
 	default:
 		break;
 	}

@@ -126,6 +126,37 @@
 #define TEE_ALG_SM4_XTS 0xF0000414
 
 /*
+ * ML-DSA (FIPS 204) signature parameters
+ *
+ * GP TEE Internal Core API v1.4 defines no operation parameters for
+ * TEE_ALG_MLDSA. These optional attributes may be passed to
+ * TEE_AsymmetricSignDigest() and TEE_AsymmetricVerifyDigest():
+ *
+ * TEE_ATTR_MLDSA_CTX: context string, at most 255 bytes, empty if absent.
+ * TEE_ATTR_MLDSA_HEDGE: a = TEE_MLDSA_HEDGE_*, b = 0. Signing only,
+ *	TEE_MLDSA_HEDGE_PREFERRED (hedged) if absent.
+ * TEE_ATTR_MLDSA_PREHASH: a = hash TEE_ALG_* for HashML-DSA, b = 0. The
+ *	digest parameter is then the digest of the message. Pure ML-DSA, where
+ *	the digest parameter is the message, if absent.
+ *
+ * The hedge values match CKH_* of PKCS#11 v3.2.
+ */
+#define TEE_ATTR_MLDSA_CTX			0xD00001C5
+#define TEE_ATTR_MLDSA_HEDGE			0xF00002C5
+#define TEE_ATTR_MLDSA_PREHASH			0xF00003C5
+
+/*
+ * ML-DSA expanded private key sk (FIPS 204 ML-DSA.KeyGen_internal), as a
+ * protected key pair attribute. GP v1.4 TEE_ATTR_MLDSA_PRIVATE_VALUE is the
+ * seed of a key known by its seed, while PKCS#11 v3.2 wants both forms.
+ */
+#define TEE_ATTR_MLDSA_PRIVATE_KEY		0xC00004C5
+
+#define TEE_MLDSA_HEDGE_PREFERRED		0
+#define TEE_MLDSA_HEDGE_REQUIRED		1
+#define TEE_MLDSA_HEDGE_DETERMINISTIC_REQUIRED	2
+
+/*
  * Implementation-specific object storage constants
  */
 
