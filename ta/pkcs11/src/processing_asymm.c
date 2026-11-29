@@ -39,6 +39,8 @@ bool processing_is_tee_asymm(uint32_t proc_id)
 	case PKCS11_CKM_SHA256_RSA_PKCS_PSS:
 	case PKCS11_CKM_SHA384_RSA_PKCS_PSS:
 	case PKCS11_CKM_SHA512_RSA_PKCS_PSS:
+	/* ML-KEM */
+	case PKCS11_CKM_ML_KEM:
 	/* ML-DSA */
 	case PKCS11_CKM_ML_DSA:
 	case PKCS11_CKM_HASH_ML_DSA:
@@ -115,6 +117,7 @@ pkcs2tee_algorithm(uint32_t *tee_id, uint32_t *tee_hash_id,
 		{ PKCS11_CKM_ECDSA_SHA512, 1, TEE_ALG_SHA512 },
 		{ PKCS11_CKM_ECDH1_DERIVE, 1, 0 },
 		{ PKCS11_CKM_EDDSA, TEE_ALG_ED25519, 0 },
+		{ PKCS11_CKM_ML_KEM, TEE_ALG_MLKEM, 0 },
 		{ PKCS11_CKM_ML_DSA, TEE_ALG_MLDSA, 0 },
 		{ PKCS11_CKM_HASH_ML_DSA, TEE_ALG_MLDSA, 0 },
 		{ PKCS11_CKM_HASH_ML_DSA_SHA224, TEE_ALG_MLDSA, TEE_ALG_SHA224 },
@@ -240,6 +243,12 @@ static enum pkcs11_rc pkcs2tee_key_type(uint32_t *tee_type,
 			*tee_type = TEE_TYPE_MLDSA_KEYPAIR;
 		else
 			*tee_type = TEE_TYPE_MLDSA_PUBLIC_KEY;
+		break;
+	case PKCS11_CKK_ML_KEM:
+		if (class == PKCS11_CKO_PRIVATE_KEY)
+			*tee_type = TEE_TYPE_MLKEM_KEYPAIR;
+		else
+			*tee_type = TEE_TYPE_MLKEM_PUBLIC_KEY;
 		break;
 	default:
 		TEE_Panic(type);
@@ -419,6 +428,10 @@ static enum pkcs11_rc load_tee_key(struct pkcs11_session *session,
 		rc = load_tee_mldsa_key_attrs(&tee_attrs, &tee_attrs_count,
 					      obj);
 		break;
+	case PKCS11_CKK_ML_KEM:
+		rc = load_tee_mlkem_key_attrs(&tee_attrs, &tee_attrs_count,
+					      obj);
+		break;
 	default:
 		break;
 	}
@@ -456,11 +469,12 @@ key_ready:
 
 	/*
 	 * The operation has its own copy of the key. Do not keep large ML-DSA
-	 * keys loaded in the TEE for later operations: they would hold TEE
-	 * core memory for each key used, and when it runs out
+	 * and ML-KEM keys loaded in the TEE for later operations: they would
+	 * hold TEE core memory for each key used, and when it runs out
 	 * TEE_PopulateTransientObject() panics the TA.
 	 */
-	if (get_key_type(obj->attributes) == PKCS11_CKK_ML_DSA) {
+	if (get_key_type(obj->attributes) == PKCS11_CKK_ML_DSA ||
+	    get_key_type(obj->attributes) == PKCS11_CKK_ML_KEM) {
 		TEE_FreeTransientObject(obj->key_handle);
 		obj->key_handle = TEE_HANDLE_NULL;
 	}
@@ -519,6 +533,9 @@ init_tee_operation(struct pkcs11_session *session,
 		break;
 	case PKCS11_CKM_RSA_AES_KEY_WRAP:
 		rc = pkcs2tee_proc_params_rsa_aes_wrap(proc, proc_params);
+		break;
+	case PKCS11_CKM_ML_KEM:
+		rc = pkcs2tee_proc_params_mlkem(proc_params);
 		break;
 	default:
 		break;

@@ -113,6 +113,10 @@ enum pkcs11_rc entry_processing_step(struct pkcs11_client *client,
 				     enum processing_func function,
 				     enum processing_step step);
 
+enum pkcs11_rc entry_kem_key(struct pkcs11_client *client,
+			     uint32_t ptypes, TEE_Param *params,
+			     enum processing_func function);
+
 enum pkcs11_rc entry_verify_signature_init(struct pkcs11_client *client,
 					   uint32_t ptypes, TEE_Param *params);
 
@@ -288,6 +292,30 @@ enum pkcs11_rc generate_eddsa_keys(struct pkcs11_attribute_head *proc_params,
 size_t mldsa_get_tee_key_size(struct obj_attrs *attrs);
 
 enum pkcs11_rc mldsa_check_imported_attrs(struct obj_attrs *attrs);
+
+/* ML-KEM: the size of the shared secret, the CKA_VALUE of the new key */
+#define PKCS11_MLKEM_SS_LEN	32
+
+size_t mlkem_get_tee_key_size(struct obj_attrs *attrs);
+
+size_t mlkem_ciphertext_size(struct obj_attrs *attrs);
+
+enum pkcs11_rc mlkem_check_imported_attrs(struct obj_attrs *attrs);
+
+enum pkcs11_rc load_tee_mlkem_key_attrs(TEE_Attribute **tee_attrs,
+					size_t *tee_count,
+					struct pkcs11_object *obj);
+
+enum pkcs11_rc generate_mlkem_keys(struct pkcs11_attribute_head *proc_params,
+				   struct obj_attrs **pub_head,
+				   struct obj_attrs **priv_head);
+
+enum pkcs11_rc
+pkcs2tee_proc_params_mlkem(struct pkcs11_attribute_head *proc_params);
+
+enum pkcs11_rc mlkem_kem(struct pkcs11_session *session, enum processing_func
+			 function, const void *in, size_t in_size, void *out,
+			 size_t *out_size, uint8_t ss[PKCS11_MLKEM_SS_LEN]);
 
 enum pkcs11_rc load_tee_mldsa_key_attrs(TEE_Attribute **tee_attrs,
 					size_t *tee_count,

@@ -8,6 +8,10 @@ CFG_PKCS11_TA_AUTH_TEE_IDENTITY ?= y
 # needs ML-DSA in the TEE core.
 CFG_PKCS11_TA_ML_DSA ?= $(CFG_CRYPTO_MLDSA)
 
+# When enabled, the token offers the ML-KEM mechanisms of PKCS#11 v3.2 and
+# C_EncapsulateKey() / C_DecapsulateKey(). This needs ML-KEM in the TEE core.
+CFG_PKCS11_TA_ML_KEM ?= $(CFG_CRYPTO_MLKEM)
+
 # PKCS#11 TA heap size. Token objects in use are held in the heap; the
 # default leaves room for a few keys and a certificate chain of the largest
 # supported algorithms. It can be lowered for small platforms.

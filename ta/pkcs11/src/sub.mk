@@ -13,6 +13,7 @@ srcs-y += processing_digest.c
 srcs-y += processing_ec.c
 srcs-y += processing_hkdf.c
 srcs-y += processing_mldsa.c
+srcs-y += processing_mlkem.c
 srcs-y += processing_pbkdf2.c
 srcs-y += processing_rsa.c
 srcs-y += processing_symm.c
