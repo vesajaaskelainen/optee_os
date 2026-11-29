@@ -1187,6 +1187,7 @@ enum pkcs11_attr_id {
 	PKCS11_CKA_SUPPORTED_CMS_ATTRIBUTES	= 0x0503,
 	PKCS11_CKA_ALLOWED_MECHANISMS		= PKCS11_CKF_ARRAY_ATTRIBUTE |
 						  0x0600,
+	PKCS11_CKA_PROFILE_ID			= 0x0601,
 
 	/* Vendor specific attributes */
 
@@ -1218,6 +1219,7 @@ enum pkcs11_class_id {
 	PKCS11_CKO_DOMAIN_PARAMETERS		= 0x006,
 	PKCS11_CKO_MECHANISM			= 0x007,
 	PKCS11_CKO_OTP_KEY			= 0x008,
+	PKCS11_CKO_PROFILE			= 0x009,
 	/* Vendor extension: reserved for undefined ID (~0U) */
 	PKCS11_CKO_UNDEFINED_ID			= PKCS11_UNDEFINED_ID,
 };
@@ -1244,6 +1246,20 @@ enum pkcs11_key_type {
 	PKCS11_CKK_EC_EDWARDS			= 0x040,
 	/* Vendor extension: reserved for undefined ID (~0U) */
 	PKCS11_CKK_UNDEFINED_ID			= PKCS11_UNDEFINED_ID,
+};
+
+/*
+ * Profile identifiers of CKO_PROFILE objects (attribute PKCS11_CKA_PROFILE_ID)
+ * PKCS11_CKP_<x> reflects CryptoKi client API CKP_<x>, PKCS#11 v3.0.
+ */
+enum pkcs11_profile_id {
+	PKCS11_CKP_INVALID_ID			= 0x0,
+	PKCS11_CKP_BASELINE_PROVIDER		= 0x1,
+	PKCS11_CKP_EXTENDED_PROVIDER		= 0x2,
+	PKCS11_CKP_AUTHENTICATION_TOKEN		= 0x3,
+	PKCS11_CKP_PUBLIC_CERTIFICATES_TOKEN	= 0x4,
+	PKCS11_CKP_COMPLETE_PROVIDER		= 0x5,
+	PKCS11_CKP_HKDF_TLS_TOKEN		= 0x6,
 };
 
 /*

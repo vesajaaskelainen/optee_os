@@ -149,6 +149,9 @@ static TEE_Result pkcs11_token_init(unsigned int id)
 	if (!token)
 		return TEE_ERROR_SECURITY;
 
+	if (create_profile_objects(token))
+		return TEE_ERROR_OUT_OF_MEMORY;
+
 	if (token->state == PKCS11_TOKEN_RESET) {
 		/* As per PKCS#11 spec, token resets to read/write state */
 		token->state = PKCS11_TOKEN_READ_WRITE;

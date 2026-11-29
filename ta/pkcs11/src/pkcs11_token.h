@@ -101,6 +101,8 @@ struct ck_token {
 	uint32_t session_count;
 	uint32_t rw_session_count;
 	struct object_list object_list;
+	/* CKO_PROFILE objects: read-only, not stored, survive C_InitToken */
+	struct object_list profile_objects;
 	/* Copy in RAM of the persistent database */
 	struct token_persistent_main *db_main;
 	struct token_persistent_objs *db_objs;
