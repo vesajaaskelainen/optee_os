@@ -540,6 +540,14 @@ out:
 	if (obj->attribs_hdl == TEE_HANDLE_NULL)
 		TEE_CloseObject(hdl);
 
+	/* Objects stored before CKA_UNIQUE_ID was supported get one now */
+	if (!rc && get_attribute_ptr(obj->attributes, PKCS11_CKA_UNIQUE_ID,
+				     NULL, NULL) == PKCS11_RV_NOT_FOUND) {
+		rc = set_unique_id(&obj->attributes);
+		if (!rc)
+			rc = update_persistent_object_attributes(obj);
+	}
+
 	return rc;
 }
 

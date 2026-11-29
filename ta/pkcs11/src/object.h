@@ -46,8 +46,10 @@ struct pkcs11_object *create_token_object(struct obj_attrs *head,
 					  TEE_UUID *uuid,
 					  struct ck_token *token);
 
-enum pkcs11_rc create_object(void *session, struct obj_attrs *attributes,
+enum pkcs11_rc create_object(void *session, struct obj_attrs **attributes,
 			     uint32_t *handle);
+
+enum pkcs11_rc set_unique_id(struct obj_attrs **head);
 
 void cleanup_persistent_object(struct pkcs11_object *obj,
 			       struct ck_token *token);

@@ -205,13 +205,56 @@ struct pkcs11_object *create_token_object(struct obj_attrs *head,
  * @head - reference to serialized attributes
  * @out_handle - generated handle for the created object
  */
-enum pkcs11_rc create_object(void *sess, struct obj_attrs *head,
+/* An RFC 9562 UUID of the given version, in its 36-character text form */
+static enum pkcs11_rc set_uuid_attribute(struct obj_attrs **head,
+					 uint8_t uuid[16], unsigned int version)
+{
+	static const char hex[] = "0123456789abcdef";
+	char str[36] = { };
+	size_t pos = 0;
+	size_t n = 0;
+
+	uuid[6] = (uuid[6] & 0x0f) | (version << 4);
+	uuid[8] = (uuid[8] & 0x3f) | 0x80;	/* RFC 9562 variant */
+
+	for (n = 0; n < 16; n++) {
+		if (n == 4 || n == 6 || n == 8 || n == 10)
+			str[pos++] = '-';
+		str[pos++] = hex[uuid[n] >> 4];
+		str[pos++] = hex[uuid[n] & 0xf];
+	}
+
+	return set_attribute(head, PKCS11_CKA_UNIQUE_ID, str, sizeof(str));
+}
+
+/*
+ * PKCS#11 v3.2 section 4.4.1: the token gives each new object a
+ * CKA_UNIQUE_ID. A random (version 4) UUID: unique with overwhelming
+ * probability across the objects of the token, new for a copy, and not
+ * related to how the object is stored.
+ */
+enum pkcs11_rc set_unique_id(struct obj_attrs **head)
+{
+	uint8_t uuid[16] = { };
+
+	TEE_GenerateRandom(uuid, sizeof(uuid));
+
+	return set_uuid_attribute(head, uuid, 4);
+}
+
+enum pkcs11_rc create_object(void *sess, struct obj_attrs **attrs,
 			     uint32_t *out_handle)
 {
 	enum pkcs11_rc rc = PKCS11_CKR_GENERAL_ERROR;
 	struct pkcs11_object *obj = NULL;
 	struct pkcs11_session *session = (struct pkcs11_session *)sess;
+	struct obj_attrs *head = NULL;
 	uint32_t obj_handle = 0;
+
+	rc = set_unique_id(attrs);
+	if (rc)
+		return rc;
+	head = *attrs;
 
 #ifdef DEBUG
 	trace_attributes("[create]", head, 0);
@@ -379,7 +422,7 @@ enum pkcs11_rc entry_create_object(struct pkcs11_client *client,
 	 * referenced in @head, including the key value and are assumed
 	 * reliable. Now need to register it and get a handle for it.
 	 */
-	rc = create_object(session, head, &obj_handle);
+	rc = create_object(session, &head, &obj_handle);
 	if (rc)
 		goto out;
 
@@ -1271,7 +1314,7 @@ enum pkcs11_rc entry_copy_object(struct pkcs11_client *client, uint32_t ptypes,
 	 * referenced in @head_new, including the key value and are assumed
 	 * reliable. Now need to register it and get a handle for it.
 	 */
-	rc = create_object(session, head_new, &obj_handle);
+	rc = create_object(session, &head_new, &obj_handle);
 	if (rc)
 		goto out;
 
