@@ -193,6 +193,9 @@ size_t get_object_key_bit_size(struct pkcs11_object *obj)
 	case PKCS11_CKK_ML_DSA:
 		/* The TEE key size is the parameter set: 44, 65 or 87 */
 		return mldsa_get_tee_key_size(attrs);
+	case PKCS11_CKK_ML_KEM:
+		/* The TEE key size is the parameter set: 512, 768 or 1024 */
+		return mlkem_get_tee_key_size(attrs);
 	default:
 		TEE_Panic(0);
 		return 0;
@@ -570,6 +573,9 @@ enum pkcs11_rc entry_generate_key_pair(struct pkcs11_client *client,
 	case PKCS11_CKM_ML_DSA_KEY_PAIR_GEN:
 		rc = generate_mldsa_keys(proc_params, &pub_head, &priv_head);
 		break;
+	case PKCS11_CKM_ML_KEM_KEY_PAIR_GEN:
+		rc = generate_mlkem_keys(proc_params, &pub_head, &priv_head);
+		break;
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 		rc = generate_ec_keys(proc_params, &pub_head, &priv_head);
 		break;
@@ -863,6 +869,239 @@ out:
 			release_active_processing(session);
 		break;
 	}
+
+	return rc;
+}
+
+/* Free attributes that may hold the value of a secret key, wiped */
+static void free_attrs_wiped(struct obj_attrs *head)
+{
+	if (!head)
+		return;
+
+	TEE_MemFill(head, 0, sizeof(*head) + head->attrs_size);
+	TEE_Free(head);
+}
+
+/*
+ * PKCS#11 v3.2 C_EncapsulateKey() and C_DecapsulateKey(): a key
+ * encapsulation mechanism gives the value of a new secret key, and for
+ * encapsulation the ciphertext to send to the holder of the private key.
+ */
+enum pkcs11_rc entry_kem_key(struct pkcs11_client *client,
+			     uint32_t ptypes, TEE_Param *params,
+			     enum processing_func function)
+{
+	TEE_Param *ctrl = params;
+	TEE_Param *out_handle = NULL;
+	enum pkcs11_rc rc = PKCS11_CKR_GENERAL_ERROR;
+	struct serialargs ctrlargs = { };
+	struct pkcs11_session *session = NULL;
+	struct pkcs11_attribute_head *proc_params = NULL;
+	struct pkcs11_object_head *template = NULL;
+	uint8_t ss[PKCS11_MLKEM_SS_LEN] = { };
+	struct pkcs11_object *key = NULL;
+	struct obj_attrs *head = NULL;
+	uint32_t key_handle = 0;
+	uint32_t obj_handle = 0;
+	uint32_t value_len = 0;
+	size_t template_size = 0;
+	size_t ct_size = 0;
+	void *ct = NULL;
+	size_t ct_buf_size = 0;
+
+	if (!client ||
+	    TEE_PARAM_TYPE_GET(ptypes, 0) != TEE_PARAM_TYPE_MEMREF_INOUT)
+		return PKCS11_CKR_ARGUMENTS_BAD;
+
+	switch (function) {
+	case PKCS11_FUNCTION_ENCAPSULATE:
+		if (TEE_PARAM_TYPE_GET(ptypes, 1) != TEE_PARAM_TYPE_NONE ||
+		    TEE_PARAM_TYPE_GET(ptypes, 2) !=
+				TEE_PARAM_TYPE_MEMREF_OUTPUT ||
+		    TEE_PARAM_TYPE_GET(ptypes, 3) !=
+				TEE_PARAM_TYPE_MEMREF_OUTPUT)
+			return PKCS11_CKR_ARGUMENTS_BAD;
+		ct = params[2].memref.buffer;
+		ct_buf_size = params[2].memref.size;
+		out_handle = params + 3;
+		break;
+	case PKCS11_FUNCTION_DECAPSULATE:
+		if (TEE_PARAM_TYPE_GET(ptypes, 1) !=
+				TEE_PARAM_TYPE_MEMREF_INPUT ||
+		    TEE_PARAM_TYPE_GET(ptypes, 2) !=
+				TEE_PARAM_TYPE_MEMREF_OUTPUT ||
+		    TEE_PARAM_TYPE_GET(ptypes, 3) != TEE_PARAM_TYPE_NONE)
+			return PKCS11_CKR_ARGUMENTS_BAD;
+		ct = params[1].memref.buffer;
+		ct_buf_size = params[1].memref.size;
+		out_handle = params + 2;
+		break;
+	default:
+		return PKCS11_CKR_ARGUMENTS_BAD;
+	}
+
+	if ((ct_buf_size && !ct) ||
+	    out_handle->memref.size != sizeof(obj_handle))
+		return PKCS11_CKR_ARGUMENTS_BAD;
+
+	serialargs_init(&ctrlargs, ctrl->memref.buffer, ctrl->memref.size);
+
+	rc = serialargs_get_session_from_handle(&ctrlargs, client, &session);
+	if (rc)
+		return rc;
+
+	rc = serialargs_get(&ctrlargs, &key_handle, sizeof(uint32_t));
+	if (rc)
+		return rc;
+
+	rc = serialargs_alloc_get_one_attribute(&ctrlargs, &proc_params);
+	if (rc)
+		return rc;
+
+	rc = serialargs_alloc_get_attributes(&ctrlargs, &template);
+	if (rc)
+		goto out_free;
+
+	if (serialargs_remaining_bytes(&ctrlargs)) {
+		rc = PKCS11_CKR_ARGUMENTS_BAD;
+		goto out_free;
+	}
+
+	/* Return error if processing already active */
+	rc = get_ready_session(session);
+	if (rc)
+		goto out_free;
+
+	key = pkcs11_handle2object(key_handle, session);
+	if (!key) {
+		rc = PKCS11_CKR_KEY_HANDLE_INVALID;
+		goto out_free;
+	}
+
+	rc = check_mechanism_against_processing(session, proc_params->id,
+						function,
+						PKCS11_FUNC_STEP_INIT);
+	if (rc)
+		goto out_free;
+
+	rc = set_processing_state(session, function, key, NULL);
+	if (rc)
+		goto out_free;
+
+	/*
+	 * Check that the key has CKA_ENCAPSULATE or CKA_DECAPSULATE set and
+	 * that its type is the one of the mechanism.
+	 * CKR_KEY_FUNCTION_NOT_PERMITTED is not in the errors PKCS#11 v3.2
+	 * lists for these functions: return the next most appropriate one.
+	 */
+	rc = check_parent_attrs_against_processing(proc_params->id, function,
+						   key->attributes);
+	if (rc == PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED)
+		rc = PKCS11_CKR_KEY_TYPE_INCONSISTENT;
+	if (rc)
+		goto out;
+
+	rc = check_access_attrs_against_token(session, key->attributes);
+	if (rc)
+		goto out;
+
+	ct_size = mlkem_ciphertext_size(key->attributes);
+	if (!ct_size) {
+		rc = PKCS11_CKR_KEY_TYPE_INCONSISTENT;
+		goto out;
+	}
+
+	if (function == PKCS11_FUNCTION_ENCAPSULATE) {
+		/* No key is created when the client asks for the size */
+		if (ct_buf_size < ct_size) {
+			params[2].memref.size = ct_size;
+			rc = PKCS11_CKR_BUFFER_TOO_SMALL;
+			goto out;
+		}
+	} else if (ct_buf_size != ct_size) {
+		/* PKCS#11 v3.2 lists CKR_WRAPPED_KEY_LEN_RANGE for this */
+		rc = PKCS11_CKR_WRAPPED_KEY_LEN_RANGE;
+		goto out;
+	}
+
+	template_size = sizeof(*template) + template->attrs_size;
+	rc = create_attributes_from_template(&head, template, template_size,
+					     key->attributes, function,
+					     proc_params->id,
+					     PKCS11_CKO_UNDEFINED_ID);
+	if (rc)
+		goto out;
+
+	TEE_Free(template);
+	template = NULL;
+
+	/* The mechanism gives the 32-byte CKA_VALUE of a secret key */
+	if (get_class(head) != PKCS11_CKO_SECRET_KEY) {
+		rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
+		goto out;
+	}
+	if (get_u32_attribute(head, PKCS11_CKA_VALUE_LEN, &value_len) ==
+	    PKCS11_CKR_OK && value_len != PKCS11_MLKEM_SS_LEN) {
+		rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
+		goto out;
+	}
+
+	rc = check_created_attrs_against_processing(proc_params->id, head);
+	if (rc)
+		goto out;
+
+	rc = check_created_attrs_against_token(session, head);
+	if (rc)
+		goto out;
+
+	rc = check_access_attrs_against_token(session, head);
+	if (rc)
+		goto out;
+
+	rc = init_asymm_operation(session, function, proc_params, key);
+	if (rc)
+		goto out;
+
+	if (function == PKCS11_FUNCTION_ENCAPSULATE)
+		rc = mlkem_kem(session, function, NULL, 0, ct, &ct_size, ss);
+	else
+		rc = mlkem_kem(session, function, ct, ct_size, NULL, NULL,
+			       ss);
+	if (rc)
+		goto out;
+
+	rc = set_key_data(&head, ss, sizeof(ss));
+	if (rc)
+		goto out;
+
+	TEE_Free(proc_params);
+	proc_params = NULL;
+
+	rc = create_object(session, &head, &obj_handle);
+	if (rc)
+		goto out;
+
+	/* The object owns the attributes now */
+	head = NULL;
+
+	if (function == PKCS11_FUNCTION_ENCAPSULATE)
+		params[2].memref.size = ct_size;
+
+	TEE_MemMove(out_handle->memref.buffer, &obj_handle,
+		    sizeof(obj_handle));
+	out_handle->memref.size = sizeof(obj_handle);
+
+	DMSG("PKCS11 session %"PRIu32": %s secret %#"PRIx32,
+	     session->handle, id2str_function(function), obj_handle);
+
+out:
+	release_active_processing(session);
+out_free:
+	TEE_MemFill(ss, 0, sizeof(ss));
+	TEE_Free(proc_params);
+	TEE_Free(template);
+	free_attrs_wiped(head);
 
 	return rc;
 }

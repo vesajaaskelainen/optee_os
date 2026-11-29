@@ -42,6 +42,10 @@ static uint32_t pkcs11_func2ckfm(enum processing_func function)
 		return PKCS11_CKFM_WRAP;
 	case PKCS11_FUNCTION_UNWRAP:
 		return PKCS11_CKFM_UNWRAP;
+	case PKCS11_FUNCTION_ENCAPSULATE:
+		return PKCS11_CKFM_ENCAPSULATE;
+	case PKCS11_FUNCTION_DECAPSULATE:
+		return PKCS11_CKFM_DECAPSULATE;
 	case PKCS11_FUNCTION_ENCRYPT:
 		return PKCS11_CKFM_ENCRYPT;
 	case PKCS11_FUNCTION_DECRYPT:
@@ -183,6 +187,8 @@ static const uint8_t *pkcs11_object_default_boolprop(uint32_t attribute)
 	case PKCS11_CKA_UNWRAP:
 	case PKCS11_CKA_EXTRACTABLE:
 	case PKCS11_CKA_TRUSTED:
+	case PKCS11_CKA_ENCAPSULATE:
+	case PKCS11_CKA_DECAPSULATE:
 		return &bool_false;
 	default:
 		DMSG("No default for boolprop attribute %#"PRIx32, attribute);
@@ -418,7 +424,7 @@ static const uint32_t symm_key_optional[] = {
 /* PKCS#11 specification for any asymmetric public key (+any_key_xxx) */
 static const uint32_t public_key_boolprops[] = {
 	PKCS11_CKA_ENCRYPT, PKCS11_CKA_VERIFY, PKCS11_CKA_VERIFY_RECOVER,
-	PKCS11_CKA_WRAP,
+	PKCS11_CKA_WRAP, PKCS11_CKA_ENCAPSULATE,
 	PKCS11_CKA_TRUSTED,
 };
 
@@ -433,7 +439,7 @@ static const uint32_t public_key_opt_or_null[] = {
 /* PKCS#11 specification for any asymmetric private key (+any_key_xxx) */
 static const uint32_t private_key_boolprops[] = {
 	PKCS11_CKA_DECRYPT, PKCS11_CKA_SIGN, PKCS11_CKA_SIGN_RECOVER,
-	PKCS11_CKA_UNWRAP,
+	PKCS11_CKA_UNWRAP, PKCS11_CKA_DECAPSULATE,
 	PKCS11_CKA_SENSITIVE, PKCS11_CKA_EXTRACTABLE,
 	PKCS11_CKA_WRAP_WITH_TRUSTED, PKCS11_CKA_ALWAYS_AUTHENTICATE,
 };
@@ -503,6 +509,19 @@ static const uint32_t pqc_private_key_opt_or_null[] = {
 	PKCS11_CKA_SEED,
 	PKCS11_CKA_VALUE,
 };
+
+/* Check the key values of an imported ML-DSA or ML-KEM key */
+static enum pkcs11_rc pqc_check_imported_attrs(struct obj_attrs *attrs)
+{
+	switch (get_key_type(attrs)) {
+	case PKCS11_CKK_ML_DSA:
+		return mldsa_check_imported_attrs(attrs);
+	case PKCS11_CKK_ML_KEM:
+		return mlkem_check_imported_attrs(attrs);
+	default:
+		return PKCS11_CKR_OK;
+	}
+}
 
 static enum pkcs11_rc create_storage_attributes(struct obj_attrs **out,
 						struct obj_attrs *temp)
@@ -817,6 +836,7 @@ static enum pkcs11_rc create_pub_key_attributes(struct obj_attrs **out,
 		oon_count = ARRAY_SIZE(ec_public_key_opt_or_null);
 		break;
 	case PKCS11_CKK_ML_DSA:
+	case PKCS11_CKK_ML_KEM:
 		mandated = pqc_public_key_mandated;
 		oon = pqc_public_key_opt_or_null;
 		mandated_count = ARRAY_SIZE(pqc_public_key_mandated);
@@ -937,6 +957,7 @@ static enum pkcs11_rc create_priv_key_attributes(struct obj_attrs **out,
 		oon_count = ARRAY_SIZE(eddsa_private_key_opt_or_null);
 		break;
 	case PKCS11_CKK_ML_DSA:
+	case PKCS11_CKK_ML_KEM:
 		oon = pqc_private_key_opt_or_null;
 		oon_count = ARRAY_SIZE(pqc_private_key_opt_or_null);
 		break;
@@ -1257,6 +1278,8 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 	case PKCS11_FUNCTION_MODIFY:
 	case PKCS11_FUNCTION_DERIVE:
 	case PKCS11_FUNCTION_UNWRAP:
+	case PKCS11_FUNCTION_ENCAPSULATE:
+	case PKCS11_FUNCTION_DECAPSULATE:
 	case PKCS11_FUNCTION_COPY:
 		break;
 	default:
@@ -1331,6 +1354,10 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 		case PKCS11_CKM_ML_DSA_KEY_PAIR_GEN:
 			class = template_class;
 			type = PKCS11_CKK_ML_DSA;
+			break;
+		case PKCS11_CKM_ML_KEM_KEY_PAIR_GEN:
+			class = template_class;
+			type = PKCS11_CKK_ML_KEM;
 			break;
 		case PKCS11_CKM_EC_KEY_PAIR_GEN:
 			class = template_class;
@@ -1505,6 +1532,14 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 			goto out;
 		}
 		break;
+	case PKCS11_CKM_ML_KEM_KEY_PAIR_GEN:
+		if ((get_class(temp) != PKCS11_CKO_PUBLIC_KEY &&
+		     get_class(temp) != PKCS11_CKO_PRIVATE_KEY) ||
+		    get_key_type(temp) != PKCS11_CKK_ML_KEM) {
+			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
+			goto out;
+		}
+		break;
 	case PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN:
 		if ((get_class(temp) != PKCS11_CKO_PUBLIC_KEY &&
 		     get_class(temp) != PKCS11_CKO_PRIVATE_KEY) ||
@@ -1581,18 +1616,16 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 			goto out;
 		rc = create_pub_key_generated_attributes(&attrs, temp,
 							 function);
-		if (!rc && function == PKCS11_FUNCTION_IMPORT &&
-		    get_key_type(attrs) == PKCS11_CKK_ML_DSA)
-			rc = mldsa_check_imported_attrs(attrs);
+		if (!rc && function == PKCS11_FUNCTION_IMPORT)
+			rc = pqc_check_imported_attrs(attrs);
 		break;
 	case PKCS11_CKO_PRIVATE_KEY:
 		rc = create_priv_key_attributes(&attrs, temp);
 		if (rc)
 			goto out;
 		rc = create_priv_key_hidden_attributes(&attrs, temp, function);
-		if (!rc && function == PKCS11_FUNCTION_IMPORT &&
-		    get_key_type(attrs) == PKCS11_CKK_ML_DSA)
-			rc = mldsa_check_imported_attrs(attrs);
+		if (!rc && function == PKCS11_FUNCTION_IMPORT)
+			rc = pqc_check_imported_attrs(attrs);
 		break;
 	default:
 		DMSG("Invalid object class %#"PRIx32"/%s",
@@ -1649,6 +1682,9 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 			       !get_bool(attrs, PKCS11_CKA_EXTRACTABLE);
 			break;
 		case PKCS11_FUNCTION_UNWRAP:
+		/* PKCS#11 v3.2 C_EncapsulateKey(), C_DecapsulateKey() */
+		case PKCS11_FUNCTION_ENCAPSULATE:
+		case PKCS11_FUNCTION_DECAPSULATE:
 			always_sensitive = PKCS11_FALSE;
 			never_extract = PKCS11_FALSE;
 			extractable = PKCS11_TRUE;
@@ -1892,6 +1928,7 @@ check_created_attrs_against_processing(uint32_t proc_id,
 	case PKCS11_CKM_AES_ECB_ENCRYPT_DATA:
 	case PKCS11_CKM_AES_CBC_ENCRYPT_DATA:
 	case PKCS11_CKM_RSA_AES_KEY_WRAP:
+	case PKCS11_CKM_ML_KEM:
 		assert(check_attr_bval(proc_id, head, PKCS11_CKA_LOCAL, false));
 		break;
 	case PKCS11_CKM_GENERIC_SECRET_KEY_GEN:
@@ -1906,6 +1943,7 @@ check_created_attrs_against_processing(uint32_t proc_id,
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 	case PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN:
 	case PKCS11_CKM_ML_DSA_KEY_PAIR_GEN:
+	case PKCS11_CKM_ML_KEM_KEY_PAIR_GEN:
 		assert(check_attr_bval(proc_id, head, PKCS11_CKA_LOCAL, true));
 		break;
 	default:
@@ -1940,6 +1978,9 @@ check_created_attrs_against_processing(uint32_t proc_id,
 		break;
 	case PKCS11_CKM_ML_DSA_KEY_PAIR_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_ML_DSA);
+		break;
+	case PKCS11_CKM_ML_KEM_KEY_PAIR_GEN:
+		assert(get_key_type(head) == PKCS11_CKK_ML_KEM);
 		break;
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_EC);
@@ -2117,6 +2158,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 		case PKCS11_CKK_EC_EDWARDS:
 		case PKCS11_CKK_EC_MONTGOMERY:
 		case PKCS11_CKK_ML_DSA:
+		case PKCS11_CKK_ML_KEM:
 			break;
 		default:
 			return PKCS11_CKR_TEMPLATE_INCONSISTENT;
@@ -2129,6 +2171,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 		case PKCS11_CKK_EC_EDWARDS:
 		case PKCS11_CKK_EC_MONTGOMERY:
 		case PKCS11_CKK_ML_DSA:
+		case PKCS11_CKK_ML_KEM:
 			break;
 		default:
 			return PKCS11_CKR_TEMPLATE_INCONSISTENT;
@@ -2145,6 +2188,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 	case PKCS11_CKK_EC_MONTGOMERY:
 	/* The parameter set defines the key size */
 	case PKCS11_CKK_ML_DSA:
+	case PKCS11_CKK_ML_KEM:
 		return PKCS11_CKR_OK;
 	default:
 		break;
@@ -2225,6 +2269,10 @@ static enum pkcs11_attr_id func_to_attr(enum processing_func func)
 		return PKCS11_CKA_UNWRAP;
 	case PKCS11_FUNCTION_DERIVE:
 		return PKCS11_CKA_DERIVE;
+	case PKCS11_FUNCTION_ENCAPSULATE:
+		return PKCS11_CKA_ENCAPSULATE;
+	case PKCS11_FUNCTION_DECAPSULATE:
+		return PKCS11_CKA_DECAPSULATE;
 	default:
 		return PKCS11_CKA_UNDEFINED_ID;
 	}
@@ -2397,6 +2445,24 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
 			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
 		default:
 			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
+		}
+		break;
+
+	case PKCS11_CKM_ML_KEM:
+		if (key_type != PKCS11_CKK_ML_KEM) {
+			EMSG("Invalid key %s for mechanism %s",
+			     id2str_type(key_type, key_class),
+			     id2str_proc(proc_id));
+			return PKCS11_CKR_KEY_TYPE_INCONSISTENT;
+		}
+		if ((function == PKCS11_FUNCTION_ENCAPSULATE &&
+		     key_class != PKCS11_CKO_PUBLIC_KEY) ||
+		    (function == PKCS11_FUNCTION_DECAPSULATE &&
+		     key_class != PKCS11_CKO_PRIVATE_KEY)) {
+			EMSG("Invalid key class for mechanism %s",
+			     id2str_proc(proc_id));
+
+			return PKCS11_CKR_KEY_TYPE_INCONSISTENT;
 		}
 		break;
 
@@ -2620,6 +2686,7 @@ static bool attr_is_modifiable_public_key(struct pkcs11_attribute_head *attr,
 	case PKCS11_CKA_VERIFY:
 	case PKCS11_CKA_VERIFY_RECOVER:
 	case PKCS11_CKA_WRAP:
+	case PKCS11_CKA_ENCAPSULATE:
 		return true;
 	case PKCS11_CKA_TRUSTED:
 		/* Change in CKA_TRUSTED can only be done by SO */
@@ -2639,6 +2706,7 @@ static bool attr_is_modifiable_private_key(struct pkcs11_attribute_head *attr,
 	case PKCS11_CKA_SIGN:
 	case PKCS11_CKA_SIGN_RECOVER:
 	case PKCS11_CKA_UNWRAP:
+	case PKCS11_CKA_DECAPSULATE:
 	/*
 	 * TBD: Revisit if we don't support PKCS11_CKA_PUBLIC_KEY_INFO
 	 * Specification mentions that if this attribute is

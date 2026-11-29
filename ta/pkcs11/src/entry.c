@@ -371,6 +371,14 @@ TEE_Result TA_InvokeCommandEntryPoint(void *tee_session, uint32_t cmd,
 		rc = entry_processing_key(client, ptypes, params,
 					  PKCS11_FUNCTION_UNWRAP);
 		break;
+	case PKCS11_CMD_ENCAPSULATE_KEY:
+		rc = entry_kem_key(client, ptypes, params,
+				   PKCS11_FUNCTION_ENCAPSULATE);
+		break;
+	case PKCS11_CMD_DECAPSULATE_KEY:
+		rc = entry_kem_key(client, ptypes, params,
+				   PKCS11_FUNCTION_DECAPSULATE);
+		break;
 	default:
 		EMSG("Command %#"PRIx32" is not supported", cmd);
 		return TEE_ERROR_NOT_SUPPORTED;

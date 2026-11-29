@@ -217,6 +217,8 @@ enum pkcs11_rc set_processing_state(struct pkcs11_session *session,
 	case PKCS11_FUNCTION_DERIVE:
 	case PKCS11_FUNCTION_WRAP:
 	case PKCS11_FUNCTION_UNWRAP:
+	case PKCS11_FUNCTION_ENCAPSULATE:
+	case PKCS11_FUNCTION_DECAPSULATE:
 		state = PKCS11_SESSION_BUSY;
 		break;
 	default:

@@ -715,6 +715,49 @@ enum pkcs11_ta_cmd {
 	PKCS11_CMD_UNWRAP_KEY = 52,
 
 	/*
+	 * PKCS11_CMD_ENCAPSULATE_KEY - Encapsulates a new secret key with a
+	 *                              public key, creating the secret key
+	 *                              object and the ciphertext.
+	 *
+	 * [in]  memref[0] = [
+	 *              32bit session handle,
+	 *              32bit public key handle,
+	 *              (struct pkcs11_attribute_head)mechanism + mecha params,
+	 *              (struct pkcs11_object_head)attribs + attributes data
+	 *	 ]
+	 * [out] memref[0] = 32bit return code, enum pkcs11_rc
+	 * [out] memref[2] = ciphertext
+	 * [out] memref[3] = 32bit object handle
+	 *
+	 * When memref[2] is too small for the ciphertext, no key is created,
+	 * PKCS11_CKR_BUFFER_TOO_SMALL is returned and memref[2] holds the
+	 * size needed.
+	 *
+	 * This command relates to the PKCS#11 v3.2 API function
+	 * C_EncapsulateKey().
+	 */
+	PKCS11_CMD_ENCAPSULATE_KEY = 53,
+
+	/*
+	 * PKCS11_CMD_DECAPSULATE_KEY - Decapsulates a ciphertext with a private
+	 *                              key, creating the secret key object.
+	 *
+	 * [in]  memref[0] = [
+	 *              32bit session handle,
+	 *              32bit private key handle,
+	 *              (struct pkcs11_attribute_head)mechanism + mecha params,
+	 *              (struct pkcs11_object_head)attribs + attributes data
+	 *	 ]
+	 * [out] memref[0] = 32bit return code, enum pkcs11_rc
+	 * [in]  memref[1] = ciphertext
+	 * [out] memref[2] = 32bit object handle
+	 *
+	 * This command relates to the PKCS#11 v3.2 API function
+	 * C_DecapsulateKey().
+	 */
+	PKCS11_CMD_DECAPSULATE_KEY = 54,
+
+	/*
 	 * PKCS11_CMD_VERIFY_SIGNATURE_INIT - Initialize a signature
 	 *                                    verification, the signature given
 	 *
