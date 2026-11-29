@@ -1267,6 +1267,13 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 	if (rc)
 		goto out;
 
+	/* PKCS#11 v3.2 section 4.4.1: the token assigns CKA_UNIQUE_ID */
+	if (get_attribute_ptr(temp, PKCS11_CKA_UNIQUE_ID, NULL, NULL) !=
+	    PKCS11_RV_NOT_FOUND) {
+		rc = PKCS11_CKR_ATTRIBUTE_READ_ONLY;
+		goto out;
+	}
+
 	/*
 	 * For function type modify and copy return the created template
 	 * from here. Rest of the code below is for creating objects

@@ -322,7 +322,7 @@ enum pkcs11_rc entry_generate_secret(struct pkcs11_client *client,
 	/*
 	 * Object is ready, register it and return a handle.
 	 */
-	rc = create_object(session, head, &obj_handle);
+	rc = create_object(session, &head, &obj_handle);
 	if (rc)
 		goto out;
 
@@ -549,7 +549,7 @@ enum pkcs11_rc entry_generate_key_pair(struct pkcs11_client *client,
 	/*
 	 * Object is ready, register it and return a handle.
 	 */
-	rc = create_object(session, pub_head, &pubkey_handle);
+	rc = create_object(session, &pub_head, &pubkey_handle);
 	if (rc)
 		goto out;
 
@@ -561,7 +561,7 @@ enum pkcs11_rc entry_generate_key_pair(struct pkcs11_client *client,
 	 */
 	pub_head = NULL;
 
-	rc = create_object(session, priv_head, &privkey_handle);
+	rc = create_object(session, &priv_head, &privkey_handle);
 	if (rc)
 		goto out;
 
@@ -1049,7 +1049,7 @@ done:
 	/*
 	 * Object is ready, register it and return a handle.
 	 */
-	rc = create_object(session, head, &obj_handle);
+	rc = create_object(session, &head, &obj_handle);
 	if (rc)
 		goto out;
 
