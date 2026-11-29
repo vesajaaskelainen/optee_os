@@ -4,8 +4,10 @@ CFG_PKCS11_TA_ALLOW_DIGEST_KEY ?= y
 # Enable PKCS#11 TA's TEE Identity based authentication support
 CFG_PKCS11_TA_AUTH_TEE_IDENTITY ?= y
 
-# PKCS#11 TA heap size can be customized if 32kB is not enough
-CFG_PKCS11_TA_HEAP_SIZE ?= (32 * 1024)
+# PKCS#11 TA heap size. Token objects in use are held in the heap; the
+# default leaves room for a few keys and a certificate chain of the largest
+# supported algorithms. It can be lowered for small platforms.
+CFG_PKCS11_TA_HEAP_SIZE ?= (128 * 1024)
 
 # Defines the number of PKCS11 token implemented by the PKCS11 TA
 CFG_PKCS11_TA_TOKEN_COUNT ?= 3
