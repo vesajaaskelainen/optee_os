@@ -1586,6 +1586,7 @@ enum pkcs11_rc check_access_attrs_against_token(struct pkcs11_session *session,
 	case PKCS11_CKO_PUBLIC_KEY:
 	case PKCS11_CKO_DATA:
 	case PKCS11_CKO_CERTIFICATE:
+	case PKCS11_CKO_PROFILE:
 		private = object_is_private(head);
 		break;
 	default:

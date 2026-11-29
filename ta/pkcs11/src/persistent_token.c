@@ -607,6 +607,7 @@ struct ck_token *init_persistent_db(unsigned int token_id)
 		return NULL;
 
 	LIST_INIT(&token->object_list);
+	LIST_INIT(&token->profile_objects);
 
 	db_main = TEE_Malloc(sizeof(*db_main), TEE_MALLOC_FILL_ZERO);
 	db_objs = TEE_Malloc(sizeof(*db_objs), TEE_MALLOC_FILL_ZERO);

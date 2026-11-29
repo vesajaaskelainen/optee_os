@@ -242,6 +242,120 @@ enum pkcs11_rc set_unique_id(struct obj_attrs **head)
 	return set_uuid_attribute(head, uuid, 4);
 }
 
+/*
+ * Namespace of the CKA_UNIQUE_ID of the built-in objects of the PKCS#11 TA,
+ * a random UUID: 46820f58-01f8-446b-99f1-e5b763021251
+ */
+static const uint8_t builtin_object_ns[16] = {
+	0x46, 0x82, 0x0f, 0x58, 0x01, 0xf8, 0x44, 0x6b,
+	0x99, 0xf1, 0xe5, 0xb7, 0x63, 0x02, 0x12, 0x51,
+};
+
+/*
+ * A built-in object has a stable CKA_UNIQUE_ID, the same at each start: the
+ * version 5 (SHA-1) UUID, in builtin_object_ns, of the token identifier,
+ * the object class and an identifier of the object within its class (the
+ * CKA_PROFILE_ID of a profile object), each as a big-endian 32-bit value.
+ */
+static enum pkcs11_rc set_stable_unique_id(struct obj_attrs **head,
+					   struct ck_token *token,
+					   uint32_t class, uint32_t id)
+{
+	uint32_t name_val[3] = {
+		TEE_U32_TO_BIG_ENDIAN(get_token_id(token)),
+		TEE_U32_TO_BIG_ENDIAN(class),
+		TEE_U32_TO_BIG_ENDIAN(id),
+	};
+	TEE_OperationHandle op = TEE_HANDLE_NULL;
+	uint8_t digest[TEE_SHA1_HASH_SIZE] = { };
+	size_t digest_len = sizeof(digest);
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	res = TEE_AllocateOperation(&op, TEE_ALG_SHA1, TEE_MODE_DIGEST, 0);
+	if (res)
+		return tee2pkcs_error(res);
+
+	TEE_DigestUpdate(op, builtin_object_ns, sizeof(builtin_object_ns));
+	res = TEE_DigestDoFinal(op, name_val, sizeof(name_val), digest,
+				&digest_len);
+	TEE_FreeOperation(op);
+	if (res)
+		return tee2pkcs_error(res);
+
+	return set_uuid_attribute(head, digest, 5);
+}
+
+/*
+ * The PKCS#11 v3.2 profiles (pkcs11-profiles-v3.2) the token conforms to,
+ * each presented as a CKO_PROFILE object. The Authentication Token and
+ * Extended Provider profiles also need C_LoginUser.
+ */
+static const uint32_t token_profiles[] = {
+	PKCS11_CKP_BASELINE_PROVIDER,
+	PKCS11_CKP_PUBLIC_CERTIFICATES_TOKEN,
+};
+
+/*
+ * CKO_PROFILE objects are public, read-only token objects that are not
+ * stored: the token creates them at start up and keeps them across
+ * C_InitToken.
+ */
+enum pkcs11_rc create_profile_objects(struct ck_token *token)
+{
+	uint32_t class = PKCS11_CKO_PROFILE;
+	uint8_t bool_true = PKCS11_TRUE;
+	uint8_t bool_false = PKCS11_FALSE;
+	struct pkcs11_object *obj = NULL;
+	struct obj_attrs *head = NULL;
+	enum pkcs11_rc rc = PKCS11_CKR_OK;
+	size_t n = 0;
+
+	for (n = 0; n < ARRAY_SIZE(token_profiles); n++) {
+		uint32_t profile = token_profiles[n];
+
+		rc = init_attributes_head(&head);
+		if (!rc)
+			rc = add_attribute(&head, PKCS11_CKA_CLASS, &class,
+					   sizeof(class));
+		if (!rc)
+			rc = add_attribute(&head, PKCS11_CKA_TOKEN, &bool_true,
+					   sizeof(bool_true));
+		if (!rc)
+			rc = add_attribute(&head, PKCS11_CKA_PRIVATE,
+					   &bool_false, sizeof(bool_false));
+		if (!rc)
+			rc = add_attribute(&head, PKCS11_CKA_MODIFIABLE,
+					   &bool_false, sizeof(bool_false));
+		if (!rc)
+			rc = add_attribute(&head, PKCS11_CKA_COPYABLE,
+					   &bool_false, sizeof(bool_false));
+		if (!rc)
+			rc = add_attribute(&head, PKCS11_CKA_DESTROYABLE,
+					   &bool_false, sizeof(bool_false));
+		if (!rc)
+			rc = add_attribute(&head, PKCS11_CKA_LABEL, NULL, 0);
+		if (!rc)
+			rc = add_attribute(&head, PKCS11_CKA_PROFILE_ID,
+					   &profile, sizeof(profile));
+		if (!rc)
+			rc = set_stable_unique_id(&head, token, class,
+						  profile);
+		if (rc)
+			break;
+
+		obj = create_obj_instance(head, token);
+		if (!obj) {
+			rc = PKCS11_CKR_DEVICE_MEMORY;
+			break;
+		}
+		head = NULL;
+		LIST_INSERT_HEAD(&token->profile_objects, obj, link);
+	}
+
+	TEE_Free(head);
+	return rc;
+}
+
 enum pkcs11_rc create_object(void *sess, struct obj_attrs **attrs,
 			     uint32_t *out_handle)
 {
@@ -656,6 +770,27 @@ enum pkcs11_rc entry_find_objects_init(struct pkcs11_client *client,
 		}
 
 		/* Resolve object handle for object */
+		handle = pkcs11_object2handle(obj, session);
+		if (!handle) {
+			handle = handle_get(object_db, obj);
+			if (!handle) {
+				rc = PKCS11_CKR_DEVICE_MEMORY;
+				goto out;
+			}
+		}
+
+		rc = find_ctx_add(find_ctx, handle);
+		if (rc)
+			goto out;
+	}
+
+	/* Scan the token's CKO_PROFILE objects */
+	LIST_FOREACH(obj, &session->token->profile_objects, link) {
+		uint32_t handle = 0;
+
+		if (!attributes_match_reference(obj->attributes, req_attrs))
+			continue;
+
 		handle = pkcs11_object2handle(obj, session);
 		if (!handle) {
 			handle = handle_get(object_db, obj);

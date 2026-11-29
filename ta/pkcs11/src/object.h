@@ -51,6 +51,8 @@ enum pkcs11_rc create_object(void *session, struct obj_attrs **attributes,
 
 enum pkcs11_rc set_unique_id(struct obj_attrs **head);
 
+enum pkcs11_rc create_profile_objects(struct ck_token *token);
+
 void cleanup_persistent_object(struct pkcs11_object *obj,
 			       struct ck_token *token);
 
