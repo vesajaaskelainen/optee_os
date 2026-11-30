@@ -224,11 +224,15 @@ allocate_tee_operation(struct pkcs11_session *session,
 	uint32_t hash_mode = 0;
 	TEE_Result res = TEE_ERROR_GENERIC;
 	struct active_processing *processing = session->processing;
+	enum pkcs11_rc rc = PKCS11_CKR_GENERAL_ERROR;
 
 	assert(processing->tee_op_handle == TEE_HANDLE_NULL);
 	assert(processing->tee_op_handle2 == TEE_HANDLE_NULL);
 
-	if (pkcs2tee_algorithm(&algo, &hash_algo, function, params, obj))
+	rc = pkcs2tee_algorithm(&algo, &hash_algo, function, params, obj);
+	if (rc == PKCS11_CKR_MECHANISM_PARAM_INVALID)
+		return rc;
+	if (rc)
 		return PKCS11_CKR_FUNCTION_FAILED;
 
 	/*
