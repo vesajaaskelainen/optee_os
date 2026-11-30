@@ -394,10 +394,10 @@ pkcs2tee_algo_rsa_oaep(uint32_t *tee_id, uint32_t *tee_hash_id,
 			*tee_hash_id = TEE_ALG_SHA512;
 			break;
 		default:
-			EMSG("Unexpected %#"PRIx32"/%s", hash,
+			DMSG("Unsupported hash %#"PRIx32"/%s", hash,
 			     id2str_proc(hash));
 
-			return PKCS11_CKR_GENERAL_ERROR;
+			return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 		}
 		break;
 	default:
@@ -489,10 +489,10 @@ pkcs2tee_algo_rsa_aes_wrap(uint32_t *tee_id, uint32_t *tee_hash_id,
 			*tee_hash_id = TEE_ALG_SHA512;
 			break;
 		default:
-			EMSG("Unexpected %#"PRIx32"/%s", hash,
+			DMSG("Unsupported hash %#"PRIx32"/%s", hash,
 			     id2str_proc(hash));
 
-			return PKCS11_CKR_GENERAL_ERROR;
+			return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 		}
 		break;
 	default:
