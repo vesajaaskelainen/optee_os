@@ -80,7 +80,7 @@ TEE_Result crypto_acipher_dh_shared_secret(struct dh_keypair *private_key,
 	pub_key.prime = private_key->p;
 
 	if (dh_check_pubkey(&pub_key) != CRYPT_OK)
-		return TEE_ERROR_BAD_PARAMETERS;
+		return TEE_ERROR_INVALID_PUBLIC_KEY;
 
 	err = ltc_mp_exptmod(public_key, private_key->x, private_key->p, secret);
 	return ((err == CRYPT_OK) ? TEE_SUCCESS : TEE_ERROR_BAD_PARAMETERS);
