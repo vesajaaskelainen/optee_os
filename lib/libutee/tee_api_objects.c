@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include <tee_api.h>
+#include <utee_defines.h>
 #include <utee_syscalls.h>
 #include "tee_api_private.h"
 
@@ -18,7 +19,7 @@ void __utee_from_attr(struct utee_attribute *ua, const TEE_Attribute *attrs,
 
 	for (n = 0; n < attr_count; n++) {
 		ua[n].attribute_id = attrs[n].attributeID;
-		if (attrs[n].attributeID & TEE_ATTR_FLAG_VALUE) {
+		if (TEE_ATTR_IS_VALUE(attrs[n].attributeID)) {
 			ua[n].a = attrs[n].content.value.a;
 			ua[n].b = attrs[n].content.value.b;
 		} else {
@@ -36,7 +37,7 @@ void __utee_from_gp11_attr(struct utee_attribute *ua,
 
 	for (n = 0; n < attr_count; n++) {
 		ua[n].attribute_id = attrs[n].attributeID;
-		if (attrs[n].attributeID & TEE_ATTR_FLAG_VALUE) {
+		if (TEE_ATTR_IS_VALUE(attrs[n].attributeID)) {
 			ua[n].a = attrs[n].content.value.a;
 			ua[n].b = attrs[n].content.value.b;
 		} else {
@@ -209,7 +210,7 @@ TEE_Result TEE_GetObjectBufferAttribute(TEE_ObjectHandle object,
 		goto exit;
 
 	/* This function only supports reference attributes */
-	if ((attributeID & TEE_ATTR_FLAG_VALUE)) {
+	if (TEE_ATTR_IS_VALUE(attributeID)) {
 		res = TEE_ERROR_BAD_PARAMETERS;
 		goto exit;
 	}
@@ -263,7 +264,7 @@ TEE_Result TEE_GetObjectValueAttribute(TEE_ObjectHandle object,
 		goto exit;
 
 	/* This function only supports value attributes */
-	if (!(attributeID & TEE_ATTR_FLAG_VALUE)) {
+	if (!TEE_ATTR_IS_VALUE(attributeID)) {
 		res = TEE_ERROR_BAD_PARAMETERS;
 		goto exit;
 	}
@@ -441,7 +442,7 @@ void TEE_InitRefAttribute(TEE_Attribute *attr, uint32_t attributeID,
 {
 	__utee_check_out_annotation(attr, sizeof(*attr));
 
-	if ((attributeID & TEE_ATTR_FLAG_VALUE) != 0)
+	if (TEE_ATTR_IS_VALUE(attributeID))
 		TEE_Panic(0);
 	attr->attributeID = attributeID;
 	attr->content.ref.buffer = (void *)buffer;
@@ -454,7 +455,7 @@ void __GP11_TEE_InitRefAttribute(__GP11_TEE_Attribute *attr,
 {
 	__utee_check_out_annotation(attr, sizeof(*attr));
 
-	if ((attributeID & TEE_ATTR_FLAG_VALUE) != 0)
+	if (TEE_ATTR_IS_VALUE(attributeID))
 		TEE_Panic(0);
 	attr->attributeID = attributeID;
 	attr->content.ref.buffer = (void *)buffer;
@@ -466,7 +467,7 @@ void TEE_InitValueAttribute(TEE_Attribute *attr, uint32_t attributeID,
 {
 	__utee_check_out_annotation(attr, sizeof(*attr));
 
-	if ((attributeID & TEE_ATTR_FLAG_VALUE) == 0)
+	if (!TEE_ATTR_IS_VALUE(attributeID))
 		TEE_Panic(0);
 	attr->attributeID = attributeID;
 	attr->content.value.a = a;
@@ -479,7 +480,7 @@ void __GP11_TEE_InitValueAttribute(__GP11_TEE_Attribute *attr,
 {
 	__utee_check_out_annotation(attr, sizeof(*attr));
 
-	if ((attributeID & TEE_ATTR_FLAG_VALUE) == 0)
+	if (!TEE_ATTR_IS_VALUE(attributeID))
 		TEE_Panic(0);
 	attr->attributeID = attributeID;
 	attr->content.value.a = a;

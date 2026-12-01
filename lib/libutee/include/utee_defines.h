@@ -158,6 +158,44 @@ static inline uint32_t __tee_alg_get_key_type(uint32_t algo, bool with_priv)
 #define TEE_ALG_GET_KEY_TYPE(algo, with_private_key) \
 	__tee_alg_get_key_type(algo, with_private_key)
 
+/*
+ * GP TEE Internal Core API v1.4 assigns the ML-DSA and ML-KEM keys, the
+ * ML-KEM seed and the SLH-DSA public seed IDs that have TEE_ATTR_FLAG_VALUE
+ * set although they hold binary data, and TEE_ATTR_FLAG_PUBLIC set on the
+ * ML-DSA and ML-KEM private values and the ML-KEM seed although the
+ * specification lists them as protected. Use these helpers instead of
+ * testing the flags directly.
+ */
+static inline bool __tee_attr_is_value(uint32_t attr_id)
+{
+	switch (attr_id) {
+	case TEE_ATTR_MLDSA_PUBLIC_VALUE:
+	case TEE_ATTR_MLDSA_PRIVATE_VALUE:
+	case TEE_ATTR_MLKEM_PUBLIC_VALUE:
+	case TEE_ATTR_MLKEM_PRIVATE_VALUE:
+	case TEE_ATTR_MLKEM_SEED:
+	case TEE_ATTR_SLHDSA_PUBLIC_SEED:
+		return false;
+	default:
+		return attr_id & TEE_ATTR_FLAG_VALUE;
+	}
+}
+
+static inline bool __tee_attr_is_public(uint32_t attr_id)
+{
+	switch (attr_id) {
+	case TEE_ATTR_MLDSA_PRIVATE_VALUE:
+	case TEE_ATTR_MLKEM_PRIVATE_VALUE:
+	case TEE_ATTR_MLKEM_SEED:
+		return false;
+	default:
+		return attr_id & TEE_ATTR_FLAG_PUBLIC;
+	}
+}
+
+#define TEE_ATTR_IS_VALUE(attr_id)	__tee_attr_is_value(attr_id)
+#define TEE_ATTR_IS_PUBLIC(attr_id)	__tee_attr_is_public(attr_id)
+
 static inline uint32_t __tee_alg_hash_algo(uint32_t main_hash)
 {
 	if (main_hash == __TEE_MAIN_HASH_SM3)
