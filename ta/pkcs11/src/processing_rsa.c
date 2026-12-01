@@ -333,6 +333,29 @@ uint32_t pkcs2tee_mgf1_hash(uint32_t mgf)
 	}
 }
 
+size_t pkcs2tee_rsa_oaep_attrs(TEE_Attribute *attrs, uint32_t *mgf_hash,
+			       uint32_t tee_hash, uint32_t mgf_type,
+			       void *label, uint32_t label_len)
+{
+	size_t count = 0;
+
+	if (label_len) {
+		TEE_InitRefAttribute(attrs + count, TEE_ATTR_RSA_OAEP_LABEL,
+				     label, label_len);
+		count++;
+	}
+
+	/* By default the TEE uses the OAEP hash for MGF1 too */
+	*mgf_hash = pkcs2tee_mgf1_hash(mgf_type);
+	if (*mgf_hash != tee_hash) {
+		TEE_InitRefAttribute(attrs + count, TEE_ATTR_RSA_OAEP_MGF_HASH,
+				     mgf_hash, sizeof(*mgf_hash));
+		count++;
+	}
+
+	return count;
+}
+
 /*
  * Set TEE RSA OAEP algorithm identifier upon PKCS11 mechanism parameters
  * @tee_id: output TEE RSA OAEP algorithm identifier
@@ -475,32 +498,22 @@ pkcs2tee_algo_rsa_aes_wrap(uint32_t *tee_id, uint32_t *tee_hash_id,
 	case PKCS11_CKM_RSA_AES_KEY_WRAP:
 		switch (hash) {
 		case PKCS11_CKM_SHA_1:
-			if (mgf != PKCS11_CKG_MGF1_SHA1)
-				return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 			*tee_id = TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA1;
 			*tee_hash_id = TEE_ALG_SHA1;
 			break;
 		case PKCS11_CKM_SHA224:
-			if (mgf != PKCS11_CKG_MGF1_SHA224)
-				return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 			*tee_id = TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA224;
 			*tee_hash_id = TEE_ALG_SHA224;
 			break;
 		case PKCS11_CKM_SHA256:
-			if (mgf != PKCS11_CKG_MGF1_SHA256)
-				return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 			*tee_id = TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA256;
 			*tee_hash_id = TEE_ALG_SHA256;
 			break;
 		case PKCS11_CKM_SHA384:
-			if (mgf != PKCS11_CKG_MGF1_SHA384)
-				return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 			*tee_id = TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA384;
 			*tee_hash_id = TEE_ALG_SHA384;
 			break;
 		case PKCS11_CKM_SHA512:
-			if (mgf != PKCS11_CKG_MGF1_SHA512)
-				return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 			*tee_id = TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA512;
 			*tee_hash_id = TEE_ALG_SHA512;
 			break;
@@ -516,6 +529,12 @@ pkcs2tee_algo_rsa_aes_wrap(uint32_t *tee_id, uint32_t *tee_hash_id,
 		     id2str_proc(proc_params->id));
 
 		return PKCS11_CKR_GENERAL_ERROR;
+	}
+
+	if (!pkcs2tee_mgf1_hash(mgf)) {
+		DMSG("Unsupported MGF %#"PRIx32, mgf);
+
+		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 	}
 
 	return PKCS11_CKR_OK;
