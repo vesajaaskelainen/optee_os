@@ -264,6 +264,13 @@ static void *strip_tag(void *buf)
 	return buf;
 }
 
+static const void *strip_tag_const(const void *buf)
+{
+	if (MEMTAG_IS_ENABLED)
+		return memtag_strip_tag_const(buf);
+	return buf;
+}
+
 static void tag_asan_free(void *buf __maybe_unused, size_t len __maybe_unused)
 {
 	asan_tag_heap_free(buf, (uint8_t *)buf + len);
@@ -762,7 +769,7 @@ static void gen_malloc_add_pool(struct malloc_ctx *ctx, void *buf, size_t len)
 }
 
 static bool gen_malloc_buffer_is_within_alloced(struct malloc_ctx *ctx,
-						void *buf, size_t len)
+						const void *buf, size_t len)
 {
 	uint32_t exceptions = malloc_lock(ctx);
 	bool ret = false;
@@ -774,7 +781,7 @@ static bool gen_malloc_buffer_is_within_alloced(struct malloc_ctx *ctx,
 }
 
 static bool gen_malloc_buffer_overlaps_heap(struct malloc_ctx *ctx,
-					    void *buf, size_t len)
+					    const void *buf, size_t len)
 {
 	bool ret = false;
 	uint32_t exceptions = malloc_lock(ctx);
@@ -840,9 +847,9 @@ void raw_malloc_add_pool(struct malloc_ctx *ctx, void *buf, size_t len)
 }
 
 bool raw_malloc_buffer_overlaps_heap(struct malloc_ctx *ctx,
-				     void *buf, size_t len)
+				     const void *buf, size_t len)
 {
-	uintptr_t buf_start = (uintptr_t)strip_tag(buf);
+	uintptr_t buf_start = (uintptr_t)strip_tag_const(buf);
 	uintptr_t buf_end = buf_start + len;
 	size_t n = 0;
 
@@ -864,12 +871,12 @@ bool raw_malloc_buffer_overlaps_heap(struct malloc_ctx *ctx,
 }
 
 bool raw_malloc_buffer_is_within_alloced(struct malloc_ctx *ctx,
-					 void *buf, size_t len)
+					 const void *buf, size_t len)
 {
 	struct bpool_iterator itr = { };
 	void *b = NULL;
-	uint8_t *start_buf = strip_tag(buf);
-	uint8_t *end_buf = start_buf + len;
+	const uint8_t *start_buf = strip_tag_const(buf);
+	const uint8_t *end_buf = start_buf + len;
 
 	raw_malloc_validate_pools(ctx);
 
@@ -905,12 +912,12 @@ void malloc_add_pool(void *buf, size_t len)
 	gen_malloc_add_pool(&malloc_ctx, buf, len);
 }
 
-bool malloc_buffer_is_within_alloced(void *buf, size_t len)
+bool malloc_buffer_is_within_alloced(const void *buf, size_t len)
 {
 	return gen_malloc_buffer_is_within_alloced(&malloc_ctx, buf, len);
 }
 
-bool malloc_buffer_overlaps_heap(void *buf, size_t len)
+bool malloc_buffer_overlaps_heap(const void *buf, size_t len)
 {
 	return gen_malloc_buffer_overlaps_heap(&malloc_ctx, buf, len);
 }
@@ -959,12 +966,12 @@ void nex_malloc_add_pool(void *buf, size_t len)
 	gen_malloc_add_pool(&nex_malloc_ctx, buf, len);
 }
 
-bool nex_malloc_buffer_is_within_alloced(void *buf, size_t len)
+bool nex_malloc_buffer_is_within_alloced(const void *buf, size_t len)
 {
 	return gen_malloc_buffer_is_within_alloced(&nex_malloc_ctx, buf, len);
 }
 
-bool nex_malloc_buffer_overlaps_heap(void *buf, size_t len)
+bool nex_malloc_buffer_overlaps_heap(const void *buf, size_t len)
 {
 	return gen_malloc_buffer_overlaps_heap(&nex_malloc_ctx, buf, len);
 }
