@@ -9,6 +9,7 @@
 #include <tee_api_defines.h>
 #include <tee_internal_api.h>
 #include <tee_internal_api_extensions.h>
+#include <util.h>
 
 #include "attributes.h"
 #include "object.h"
@@ -829,6 +830,15 @@ size_t rsa_get_input_max_byte_size(TEE_OperationHandle op)
 	TEE_GetOperationInfo(op, &info);
 
 	return info.maxKeySize / 8;
+}
+
+size_t rsa_get_modulus_byte_size(struct active_processing *proc)
+{
+	TEE_OperationInfo info = { };
+
+	TEE_GetOperationInfo(proc->tee_op_handle, &info);
+
+	return ROUNDUP_DIV(info.keySize, 8);
 }
 
 enum pkcs11_rc pkcs2tee_rsa_nopad_context(struct active_processing *proc)

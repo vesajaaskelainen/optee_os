@@ -822,14 +822,25 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 			break;
 
 		case PKCS11_FUNCTION_DECRYPT:
+			/* The ciphertext is exactly the size of the modulus */
+			if (in_size != rsa_get_modulus_byte_size(proc)) {
+				rc = PKCS11_CKR_ENCRYPTED_DATA_LEN_RANGE;
+				break;
+			}
+
 			res = TEE_AsymmetricDecrypt(proc->tee_op_handle,
 						    tee_attrs, tee_attrs_count,
 						    in_buf, in_size,
 						    out_buf, &out_size);
 			output_data = true;
 			rc = tee2pkcs_error(res);
+			/*
+			 * Any other refusal is a padding error. Report all of
+			 * them alike, not to tell an attacker which check
+			 * failed.
+			 */
 			if (rc == PKCS11_CKR_ARGUMENTS_BAD)
-				rc = PKCS11_CKR_ENCRYPTED_DATA_LEN_RANGE;
+				rc = PKCS11_CKR_ENCRYPTED_DATA_INVALID;
 			break;
 
 		case PKCS11_FUNCTION_SIGN:
