@@ -818,7 +818,7 @@ TEE_Result syscall_storage_obj_write(unsigned long obj, void *data, size_t len)
 
 	/* Guard o->info.dataPosition += bytes below from overflowing */
 	if (ADD_OVERFLOW(o->info.dataPosition, len, &pos_tmp) ||
-	    pos_tmp > TEE_DATA_MAX_POSITION) {
+	    pos_tmp > TEE_DATA_MAX_POSITION_LONG) {
 		res = TEE_ERROR_OVERFLOW;
 		goto exit;
 	}
@@ -943,8 +943,8 @@ TEE_Result syscall_storage_obj_seek(unsigned long obj, int32_t offset,
 	if (new_pos < 0)
 		new_pos = 0;
 
-	if (new_pos > TEE_DATA_MAX_POSITION) {
-		EMSG("Position is beyond TEE_DATA_MAX_POSITION");
+	if (new_pos > TEE_DATA_MAX_POSITION_LONG) {
+		EMSG("Position is beyond TEE_DATA_MAX_POSITION_LONG");
 		return TEE_ERROR_BAD_PARAMETERS;
 	}
 
