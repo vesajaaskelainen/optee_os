@@ -508,6 +508,7 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 	struct active_processing *proc = session->processing;
 	struct rsa_aes_key_wrap_processing_ctx *rsa_aes_ctx = NULL;
 	struct rsa_oaep_processing_ctx *rsa_oaep_ctx = NULL;
+	uint32_t oaep_mgf_hash = 0;
 	struct rsa_pss_processing_ctx *rsa_pss_ctx = NULL;
 	struct eddsa_processing_ctx *eddsa_ctx = NULL;
 	size_t sz = 0;
@@ -589,22 +590,31 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 		break;
 	case PKCS11_CKM_RSA_PKCS_OAEP:
 		rsa_oaep_ctx = proc->extra_ctx;
+		oaep_mgf_hash = pkcs2tee_mgf1_hash(rsa_oaep_ctx->mgf_type);
 
-		if (!rsa_oaep_ctx->source_data_len)
-			break;
-
-		tee_attrs = TEE_Malloc(sizeof(TEE_Attribute),
+		tee_attrs = TEE_Malloc(2 * sizeof(TEE_Attribute),
 				       TEE_USER_MEM_HINT_NO_FILL_ZERO);
 		if (!tee_attrs) {
 			rc = PKCS11_CKR_DEVICE_MEMORY;
 			goto out;
 		}
 
-		TEE_InitRefAttribute(&tee_attrs[tee_attrs_count],
-				     TEE_ATTR_RSA_OAEP_LABEL,
-				     rsa_oaep_ctx->source_data,
-				     rsa_oaep_ctx->source_data_len);
-		tee_attrs_count++;
+		if (rsa_oaep_ctx->source_data_len) {
+			TEE_InitRefAttribute(&tee_attrs[tee_attrs_count],
+					     TEE_ATTR_RSA_OAEP_LABEL,
+					     rsa_oaep_ctx->source_data,
+					     rsa_oaep_ctx->source_data_len);
+			tee_attrs_count++;
+		}
+
+		/* By default the TEE uses the OAEP hash for MGF1 too */
+		if (oaep_mgf_hash != proc->tee_hash_algo) {
+			TEE_InitRefAttribute(&tee_attrs[tee_attrs_count],
+					     TEE_ATTR_RSA_OAEP_MGF_HASH,
+					     &oaep_mgf_hash,
+					     sizeof(oaep_mgf_hash));
+			tee_attrs_count++;
+		}
 		break;
 	case PKCS11_CKM_RSA_AES_KEY_WRAP:
 		rsa_aes_ctx = proc->extra_ctx;

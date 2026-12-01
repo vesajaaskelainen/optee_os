@@ -264,6 +264,12 @@ pkcs2tee_proc_params_eddsa(struct active_processing *proc,
 enum pkcs11_rc pkcs2tee_algo_rsa_oaep(uint32_t *tee_id, uint32_t *tee_hash_id,
 				      struct pkcs11_attribute_head *params);
 
+/*
+ * Return the TEE hash algorithm of a PKCS#11 MGF1 identifier, or 0 when
+ * the MGF is not supported
+ */
+uint32_t pkcs2tee_mgf1_hash(uint32_t mgf);
+
 enum pkcs11_rc
 pkcs2tee_algo_rsa_aes_wrap(uint32_t *tee_id, uint32_t *tee_hash_id,
 			   struct pkcs11_attribute_head *params);
