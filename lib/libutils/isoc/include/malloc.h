@@ -65,7 +65,7 @@ void mdbg_check(int bufdump);
  *
  * Used internally by TAs
  */
-bool malloc_buffer_is_within_alloced(void *buf, size_t len);
+bool malloc_buffer_is_within_alloced(const void *buf, size_t len);
 
 /*
  * Returns true if the supplied memory area is overlapping the area used
@@ -73,7 +73,7 @@ bool malloc_buffer_is_within_alloced(void *buf, size_t len);
  *
  * Used internally by TAs
  */
-bool malloc_buffer_overlaps_heap(void *buf, size_t len);
+bool malloc_buffer_overlaps_heap(const void *buf, size_t len);
 
 /*
  * Adds a pool of memory to allocate from.
@@ -113,8 +113,8 @@ void *nex_memalign(size_t alignment, size_t size);
 
 void nex_free(void *ptr);
 
-bool nex_malloc_buffer_is_within_alloced(void *buf, size_t len);
-bool nex_malloc_buffer_overlaps_heap(void *buf, size_t len);
+bool nex_malloc_buffer_is_within_alloced(const void *buf, size_t len);
+bool nex_malloc_buffer_overlaps_heap(const void *buf, size_t len);
 void nex_malloc_add_pool(void *buf, size_t len);
 
 #ifdef CFG_WITH_STATS
@@ -157,9 +157,9 @@ size_t raw_malloc_get_ctx_size(void);
 void raw_malloc_init_ctx(struct malloc_ctx *ctx);
 void raw_malloc_add_pool(struct malloc_ctx *ctx, void *buf, size_t len);
 bool raw_malloc_buffer_overlaps_heap(struct malloc_ctx *ctx,
-				     void *buf, size_t len);
+				     const void *buf, size_t len);
 bool raw_malloc_buffer_is_within_alloced(struct malloc_ctx *ctx,
-					 void *buf, size_t len);
+					 const void *buf, size_t len);
 #ifdef CFG_WITH_STATS
 void raw_malloc_get_stats(struct malloc_ctx *ctx,
 			  struct pta_stats_alloc *stats);
