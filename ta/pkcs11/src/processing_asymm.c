@@ -590,7 +590,6 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 		break;
 	case PKCS11_CKM_RSA_PKCS_OAEP:
 		rsa_oaep_ctx = proc->extra_ctx;
-		oaep_mgf_hash = pkcs2tee_mgf1_hash(rsa_oaep_ctx->mgf_type);
 
 		tee_attrs = TEE_Malloc(2 * sizeof(TEE_Attribute),
 				       TEE_USER_MEM_HINT_NO_FILL_ZERO);
@@ -599,22 +598,12 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 			goto out;
 		}
 
-		if (rsa_oaep_ctx->source_data_len) {
-			TEE_InitRefAttribute(&tee_attrs[tee_attrs_count],
-					     TEE_ATTR_RSA_OAEP_LABEL,
-					     rsa_oaep_ctx->source_data,
-					     rsa_oaep_ctx->source_data_len);
-			tee_attrs_count++;
-		}
-
-		/* By default the TEE uses the OAEP hash for MGF1 too */
-		if (oaep_mgf_hash != proc->tee_hash_algo) {
-			TEE_InitRefAttribute(&tee_attrs[tee_attrs_count],
-					     TEE_ATTR_RSA_OAEP_MGF_HASH,
-					     &oaep_mgf_hash,
-					     sizeof(oaep_mgf_hash));
-			tee_attrs_count++;
-		}
+		tee_attrs_count =
+			pkcs2tee_rsa_oaep_attrs(tee_attrs, &oaep_mgf_hash,
+						proc->tee_hash_algo,
+						rsa_oaep_ctx->mgf_type,
+						rsa_oaep_ctx->source_data,
+						rsa_oaep_ctx->source_data_len);
 		break;
 	case PKCS11_CKM_RSA_AES_KEY_WRAP:
 		rsa_aes_ctx = proc->extra_ctx;
@@ -1154,6 +1143,9 @@ static enum pkcs11_rc wrap_rsa_aes_key(struct active_processing *proc,
 	size_t target_key_size = 0;
 	const size_t kw_semiblock_len = 8;
 	uint8_t *wrapped_data = NULL;
+	TEE_Attribute attrs[2] = { };
+	size_t attr_count = 0;
+	uint32_t mgf_hash = 0;
 
 	if (ctx->aes_key_bits != 128 &&
 	    ctx->aes_key_bits != 192 &&
@@ -1179,8 +1171,12 @@ static enum pkcs11_rc wrap_rsa_aes_key(struct active_processing *proc,
 	mbedtls_nist_kw_init(&kw_ctx);
 	TEE_GenerateRandom(aes_key_value, aes_key_size);
 	aes_wrapped_size = full_size;
+	attr_count = pkcs2tee_rsa_oaep_attrs(attrs, &mgf_hash,
+					     proc->tee_hash_algo,
+					     ctx->mgf_type, ctx->source_data,
+					     ctx->source_data_len);
 	res = TEE_AsymmetricEncrypt(proc->tee_op_handle,
-				    NULL, 0,
+				    attrs, attr_count,
 				    aes_key_value, aes_key_size,
 				    wrapped_data, &aes_wrapped_size);
 	if (res) {
@@ -1237,6 +1233,9 @@ static enum pkcs11_rc unwrap_rsa_aes_key(struct active_processing *proc,
 	uint32_t wrapped_key_size = 0;
 	uint32_t rsa_key_size = 0;
 	size_t target_key_size = 0;
+	TEE_Attribute attrs[2] = { };
+	size_t attr_count = 0;
+	uint32_t mgf_hash = 0;
 
 	if (ctx->aes_key_bits != 128 &&
 	    ctx->aes_key_bits != 192 &&
@@ -1253,8 +1252,12 @@ static enum pkcs11_rc unwrap_rsa_aes_key(struct active_processing *proc,
 		return PKCS11_CKR_DEVICE_MEMORY;
 
 	mbedtls_nist_kw_init(&kw_ctx);
+	attr_count = pkcs2tee_rsa_oaep_attrs(attrs, &mgf_hash,
+					     proc->tee_hash_algo,
+					     ctx->mgf_type, ctx->source_data,
+					     ctx->source_data_len);
 	res = TEE_AsymmetricDecrypt(proc->tee_op_handle,
-				    NULL, 0,
+				    attrs, attr_count,
 				    data, rsa_key_size,
 				    aes_key_value, &aes_key_size);
 	if (res) {
