@@ -188,6 +188,9 @@
 
 /* Other constants */
 #define TEE_STORAGE_PRIVATE                0x00000001
+#define TEE_STORAGE_PERSO                  0x00000002
+#define TEE_STORAGE_PROTECTED              0x00000003
+#define TEE_STORAGE_ILLEGAL_VALUE          0x7FFFFFFF
 
 #define TEE_DATA_FLAG_ACCESS_READ          0x00000001
 #define TEE_DATA_FLAG_ACCESS_WRITE         0x00000002
@@ -195,6 +198,9 @@
 #define TEE_DATA_FLAG_SHARE_READ           0x00000010
 #define TEE_DATA_FLAG_SHARE_WRITE          0x00000020
 #define TEE_DATA_FLAG_OVERWRITE            0x00000400
+/* Deprecated, replaced by TEE_DATA_FLAG_OVERWRITE */
+#define TEE_DATA_FLAG_EXCLUSIVE            TEE_DATA_FLAG_OVERWRITE
+#define TEE_DATA_FLAG_ILLEGAL_VALUE        0x00800000
 #define TEE_DATA_MAX_POSITION              0xFFFFFFFF
 #define TEE_OBJECT_ID_MAX_LEN              64
 #define TEE_USAGE_EXTRACTABLE              0x00000001
@@ -204,6 +210,7 @@
 #define TEE_USAGE_SIGN                     0x00000010
 #define TEE_USAGE_VERIFY                   0x00000020
 #define TEE_USAGE_DERIVE                   0x00000040
+#define TEE_USAGE_ILLEGAL_VALUE            0x00800000
 #define TEE_HANDLE_FLAG_PERSISTENT         0x00010000
 #define TEE_HANDLE_FLAG_INITIALIZED        0x00020000
 #define TEE_HANDLE_FLAG_KEY_SET            0x00040000
@@ -488,6 +495,8 @@
 #define TEE_ATTR_ED25519_PRIVATE_VALUE      0xC0000843
 #define TEE_ATTR_X25519_PUBLIC_VALUE        0xD0000944
 #define TEE_ATTR_X25519_PRIVATE_VALUE       0xC0000A44
+#define TEE_ATTR_ED448_PUBLIC_VALUE         0xD0000002
+#define TEE_ATTR_ED448_PRIVATE_VALUE        0xC0000003
 #define TEE_ATTR_EDDSA_PREHASH              0xF0000004
 #define TEE_ATTR_ED448_PUBLIC_VALUE         0xD0000002
 #define TEE_ATTR_ED448_PRIVATE_VALUE        0xC0000003
@@ -497,6 +506,11 @@
 #define TEE_ATTR_HKDF_INFO                  0xD0000A46
 #define TEE_ATTR_HKDF_HASH_ALGORITHM        0xF0000B46
 #define TEE_ATTR_KDF_KEY_SIZE               0xF0000C46
+
+/* Reserved for testing and validation, treated as undefined attributes */
+#define TEE_ATTR_ILLEGAL_PRIVATE_REF        0xCEFFFFFF
+#define TEE_ATTR_ILLEGAL_PUBLIC_REF         0xDEFFFFFF
+#define TEE_ATTR_ILLEGAL_VALUE              0xFEFFFFFF
 
 #define TEE_ATTR_FLAG_PUBLIC		(1 << 28)
 #define TEE_ATTR_FLAG_VALUE		(1 << 29)
