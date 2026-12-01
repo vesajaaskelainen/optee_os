@@ -333,10 +333,11 @@ uint32_t pkcs2tee_mgf1_hash(uint32_t mgf)
 	}
 }
 
-size_t pkcs2tee_rsa_oaep_attrs(TEE_Attribute *attrs, uint32_t *mgf_hash,
-			       uint32_t tee_hash, uint32_t mgf_type,
-			       void *label, uint32_t label_len)
+size_t pkcs2tee_rsa_oaep_attrs(TEE_Attribute *attrs, uint32_t tee_hash,
+			       uint32_t mgf_type, void *label,
+			       uint32_t label_len)
 {
+	uint32_t mgf_hash = pkcs2tee_mgf1_hash(mgf_type);
 	size_t count = 0;
 
 	if (label_len) {
@@ -346,10 +347,9 @@ size_t pkcs2tee_rsa_oaep_attrs(TEE_Attribute *attrs, uint32_t *mgf_hash,
 	}
 
 	/* By default the TEE uses the OAEP hash for MGF1 too */
-	*mgf_hash = pkcs2tee_mgf1_hash(mgf_type);
-	if (*mgf_hash != tee_hash) {
-		TEE_InitRefAttribute(attrs + count, TEE_ATTR_RSA_OAEP_MGF_HASH,
-				     mgf_hash, sizeof(*mgf_hash));
+	if (mgf_hash != tee_hash) {
+		TEE_InitValueAttribute(attrs + count,
+				       TEE_ATTR_RSA_OAEP_MGF_HASH, mgf_hash, 0);
 		count++;
 	}
 

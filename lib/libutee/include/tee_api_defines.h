@@ -452,7 +452,14 @@
 #define TEE_ATTR_DH_PUBLIC_VALUE            0xD0000132
 #define TEE_ATTR_DH_PRIVATE_VALUE           0xC0000232
 #define TEE_ATTR_RSA_OAEP_LABEL             0xD0000930
-#define TEE_ATTR_RSA_OAEP_MGF_HASH          0xD0000931
+/*
+ * GP v1.4 makes TEE_ATTR_RSA_OAEP_MGF_HASH a value attribute, with the
+ * MGF1 hash algorithm in content.value.a. GP v1.3.1 had it as a buffer
+ * attribute holding the algorithm as a uint32_t; that value, deprecated
+ * in v1.4, is still accepted as __OPTEE_ATTR_RSA_OAEP_MGF_HASH.
+ */
+#define TEE_ATTR_RSA_OAEP_MGF_HASH          0xF0000931
+#define __OPTEE_ATTR_RSA_OAEP_MGF_HASH      0xD0000931
 #define TEE_ATTR_RSA_PSS_SALT_LENGTH        0xF0000A30
 #define TEE_ATTR_ECC_PUBLIC_VALUE_X         0xD0000141
 #define TEE_ATTR_ECC_PUBLIC_VALUE_Y         0xD0000241

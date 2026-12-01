@@ -272,12 +272,12 @@ uint32_t pkcs2tee_mgf1_hash(uint32_t mgf);
 
 /*
  * Fill @attrs, room for 2, with the TEE attributes of an RSA OAEP
- * operation: the label if any, and the MGF1 hash, stored in @mgf_hash,
- * when it is not @tee_hash, the OAEP hash. Return the attribute count.
+ * operation: the label if any, and the MGF1 hash when it is not
+ * @tee_hash, the OAEP hash. Return the attribute count.
  */
-size_t pkcs2tee_rsa_oaep_attrs(TEE_Attribute *attrs, uint32_t *mgf_hash,
-			       uint32_t tee_hash, uint32_t mgf_type,
-			       void *label, uint32_t label_len);
+size_t pkcs2tee_rsa_oaep_attrs(TEE_Attribute *attrs, uint32_t tee_hash,
+			       uint32_t mgf_type, void *label,
+			       uint32_t label_len);
 
 enum pkcs11_rc
 pkcs2tee_algo_rsa_aes_wrap(uint32_t *tee_id, uint32_t *tee_hash_id,
