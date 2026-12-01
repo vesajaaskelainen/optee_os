@@ -28,6 +28,27 @@ void TEE_Panic(TEE_Result panicCode)
 #endif
 }
 
+/*
+ * Panic masking (GP TEE Internal Core API v1.4) applies to the whole TA
+ * instance, and a TA instance has its own copy of libutee
+ */
+bool __utee_panics_masked;
+
+TEE_Result TEE_MaskPanics(bool mask)
+{
+	__utee_panics_masked = mask;
+
+	return TEE_SUCCESS;
+}
+
+TEE_Result __utee_ps_result(TEE_Result res)
+{
+	if (res && !__utee_panics_masked)
+		TEE_Panic(res);
+
+	return res;
+}
+
 static void check_res(const char *msg __maybe_unused, TEE_Result res)
 {
 	if (res) {

@@ -45,4 +45,13 @@ void __utee_check_instring_annotation(const char *buf);
 void __utee_check_outstring_annotation(char *buf, size_t *len);
 void __utee_check_gp11_outstring_annotation(char *buf, uint32_t *len);
 
+/* True while the TA has masked Panics with TEE_MaskPanics() */
+extern bool __utee_panics_masked;
+
+/*
+ * Result of a _PS function: @res if Panics are masked, otherwise a Panic
+ * for any error, as the function without the _PS suffix does
+ */
+TEE_Result __utee_ps_result(TEE_Result res);
+
 #endif /*TEE_API_PRIVATE*/
