@@ -15,6 +15,18 @@ extern bool __utee_panics_masked;
 TEE_Result __utee_maskable_panic(TEE_Result panic_code,
 				 TEE_Result masked_result);
 
+/*
+ * Result of a _PS function: @res if panics are masked, otherwise a panic
+ * for any error, as the function without the _PS suffix does
+ */
+static inline TEE_Result __utee_ps_result(TEE_Result res)
+{
+	if (res)
+		return __utee_maskable_panic(res, res);
+
+	return TEE_SUCCESS;
+}
+
 void __utee_from_attr(struct utee_attribute *ua, const TEE_Attribute *attrs,
 			uint32_t attr_count);
 void __utee_from_gp11_attr(struct utee_attribute *ua,

@@ -311,6 +311,7 @@ __GP11_TEE_GetOperationInfoMultiple(TEE_OperationHandle operation,
 				    uint32_t *operationSize);
 
 void TEE_ResetOperation(TEE_OperationHandle operation);
+TEE_Result TEE_ResetOperation_PS(TEE_OperationHandle operation);
 
 TEE_Result TEE_SetOperationKey(TEE_OperationHandle operation,
 			       TEE_ObjectHandle key);
@@ -325,6 +326,8 @@ TEE_Result __GP11_TEE_SetOperationKey2(TEE_OperationHandle operation,
 
 void TEE_CopyOperation(TEE_OperationHandle dstOperation,
 		       TEE_OperationHandle srcOperation);
+TEE_Result TEE_CopyOperation_PS(TEE_OperationHandle dstOperation,
+				TEE_OperationHandle srcOperation);
 
 TEE_Result TEE_IsAlgorithmSupported(uint32_t algId, uint32_t element);
 
@@ -334,6 +337,8 @@ void TEE_DigestUpdate(TEE_OperationHandle operation,
 		      const void *chunk, size_t chunkSize);
 void __GP11_TEE_DigestUpdate(TEE_OperationHandle operation,
 			     const void *chunk, uint32_t chunkSize);
+TEE_Result TEE_DigestUpdate_PS(TEE_OperationHandle operation,
+			       const void *chunk, size_t chunkSize);
 
 TEE_Result TEE_DigestDoFinal(TEE_OperationHandle operation, const void *chunk,
 			     size_t chunkLen, void *hash, size_t *hashLen);
@@ -350,6 +355,8 @@ void TEE_CipherInit(TEE_OperationHandle operation, const void *IV,
 		    size_t IVLen);
 void __GP11_TEE_CipherInit(TEE_OperationHandle operation, const void *IV,
 			   uint32_t IVLen);
+TEE_Result TEE_CipherInit_PS(TEE_OperationHandle operation, const void *IV,
+			     size_t IVLen);
 
 TEE_Result TEE_CipherUpdate(TEE_OperationHandle operation, const void *srcData,
 			    size_t srcLen, void *destData, size_t *destLen);
@@ -370,11 +377,15 @@ void TEE_MACInit(TEE_OperationHandle operation, const void *IV,
 		 size_t IVLen);
 void __GP11_TEE_MACInit(TEE_OperationHandle operation, const void *IV,
 			uint32_t IVLen);
+TEE_Result TEE_MACInit_PS(TEE_OperationHandle operation, const void *IV,
+			  size_t IVLen);
 
 void TEE_MACUpdate(TEE_OperationHandle operation, const void *chunk,
 		   size_t chunkSize);
 void __GP11_TEE_MACUpdate(TEE_OperationHandle operation, const void *chunk,
 			  uint32_t chunkSize);
+TEE_Result TEE_MACUpdate_PS(TEE_OperationHandle operation, const void *chunk,
+			    size_t chunkSize);
 
 TEE_Result TEE_MACComputeFinal(TEE_OperationHandle operation,
 			       const void *message, size_t messageLen,
@@ -403,6 +414,8 @@ void TEE_AEUpdateAAD(TEE_OperationHandle operation, const void *AADdata,
 		     size_t AADdataLen);
 void __GP11_TEE_AEUpdateAAD(TEE_OperationHandle operation, const void *AADdata,
 			    uint32_t AADdataLen);
+TEE_Result TEE_AEUpdateAAD_PS(TEE_OperationHandle operation,
+			      const void *AADdata, size_t AADdataLen);
 
 TEE_Result TEE_AEUpdate(TEE_OperationHandle operation, const void *srcData,
 			size_t srcLen, void *destData, size_t *destLen);
@@ -482,6 +495,9 @@ TEE_Result __GP11_TEE_AsymmetricVerifyDigest(TEE_OperationHandle operation,
 void TEE_DeriveKey(TEE_OperationHandle operation,
 		   const TEE_Attribute *params, uint32_t paramCount,
 		   TEE_ObjectHandle derivedKey);
+TEE_Result TEE_DeriveKey_PS(TEE_OperationHandle operation,
+			    const TEE_Attribute *params, uint32_t paramCount,
+			    TEE_ObjectHandle derivedKey);
 void __GP11_TEE_DeriveKey(TEE_OperationHandle operation,
 			  const __GP11_TEE_Attribute *params,
 			  uint32_t paramCount, TEE_ObjectHandle derivedKey);
@@ -490,10 +506,12 @@ void __GP11_TEE_DeriveKey(TEE_OperationHandle operation,
 
 void TEE_GenerateRandom(void *randomBuffer, size_t randomBufferLen);
 void __GP11_TEE_GenerateRandom(void *randomBuffer, uint32_t randomBufferLen);
+TEE_Result TEE_GenerateRandom_PS(void *randomBuffer, size_t randomBufferLen);
 
 /* Date & Time API */
 
 void TEE_GetSystemTime(TEE_Time *time);
+TEE_Result TEE_GetSystemTime_PS(TEE_Time *time);
 
 TEE_Result TEE_Wait(uint32_t timeout);
 
@@ -502,6 +520,7 @@ TEE_Result TEE_GetTAPersistentTime(TEE_Time *time);
 TEE_Result TEE_SetTAPersistentTime(const TEE_Time *time);
 
 void TEE_GetREETime(TEE_Time *time);
+TEE_Result TEE_GetREETime_PS(TEE_Time *time);
 
 /* TEE Arithmetical API - Memory allocation and size of objects */
 

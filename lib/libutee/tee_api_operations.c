@@ -573,7 +573,23 @@ __GP11_TEE_GetOperationInfoMultiple(TEE_OperationHandle operation,
 	return res;
 }
 
-static void reset_operation_state(TEE_OperationHandle op)
+/*
+ * Result of a system call of a cryptographic operation once libutee has
+ * checked the arguments: TEE_ERROR_GENERIC, how the cryptographic back
+ * ends report a failure, is TEE_PANIC_CRYPTO_FAILURE for the _PS
+ * functions; any other error is a Panic.
+ */
+static TEE_Result ps_crypto_result(TEE_Result res)
+{
+	if (res == TEE_ERROR_GENERIC)
+		return TEE_PANIC_CRYPTO_FAILURE;
+	if (res)
+		TEE_Panic(res);
+
+	return TEE_SUCCESS;
+}
+
+static TEE_Result reset_operation_state_res(TEE_OperationHandle op)
 {
 	op->operationState = TEE_OPERATION_STATE_INITIAL;
 
@@ -581,11 +597,21 @@ static void reset_operation_state(TEE_OperationHandle op)
 		TEE_Result res = _utee_hash_init(op->state, NULL, 0);
 
 		if (res != TEE_SUCCESS)
-			TEE_Panic(res);
+			return ps_crypto_result(res);
 		op->info.handleState |= TEE_HANDLE_FLAG_INITIALIZED;
 	} else {
 		op->info.handleState &= ~TEE_HANDLE_FLAG_INITIALIZED;
 	}
+
+	return TEE_SUCCESS;
+}
+
+static void reset_operation_state(TEE_OperationHandle op)
+{
+	TEE_Result res = reset_operation_state_res(op);
+
+	if (res)
+		TEE_Panic(res);
 }
 
 void TEE_ResetOperation(TEE_OperationHandle operation)
@@ -597,6 +623,17 @@ void TEE_ResetOperation(TEE_OperationHandle operation)
 		TEE_Panic(0);
 
 	reset_operation_state(operation);
+}
+
+TEE_Result TEE_ResetOperation_PS(TEE_OperationHandle operation)
+{
+	/*
+	 * The only error of TEE_ResetOperation_PS() is a hardware failure,
+	 * which OP-TEE does not tell apart from other failures
+	 */
+	TEE_ResetOperation(operation);
+
+	return TEE_SUCCESS;
 }
 
 static TEE_Result set_operation_key(TEE_OperationHandle operation,
@@ -833,16 +870,21 @@ TEE_Result TEE_SetOperationKey2(TEE_OperationHandle operation,
 	return __GP11_TEE_SetOperationKey2(operation, key1, key2);
 }
 
-void TEE_CopyOperation(TEE_OperationHandle dst_op, TEE_OperationHandle src_op)
+static TEE_Result copy_operation(TEE_OperationHandle dst_op,
+				 TEE_OperationHandle src_op)
 {
 	TEE_Result res;
 
 	if (dst_op == TEE_HANDLE_NULL || src_op == TEE_HANDLE_NULL)
 		TEE_Panic(0);
+	/* dst_op remains unchanged on these errors */
 	if (dst_op->info.algorithm != src_op->info.algorithm)
-		TEE_Panic(0);
+		return TEE_PANIC_INVALID_ALG;
 	if (dst_op->info.mode != src_op->info.mode)
-		TEE_Panic(0);
+		return TEE_PANIC_INVALID_MODE;
+	if ((src_op->info.handleState & TEE_HANDLE_FLAG_KEY_SET) &&
+	    src_op->info.keySize > dst_op->info.maxKeySize)
+		return TEE_PANIC_INVALID_SIZE;
 	if (src_op->info.operationClass != TEE_OPERATION_DIGEST) {
 		TEE_ObjectHandle key1 = TEE_HANDLE_NULL;
 		TEE_ObjectHandle key2 = TEE_HANDLE_NULL;
@@ -888,14 +930,27 @@ void TEE_CopyOperation(TEE_OperationHandle dst_op, TEE_OperationHandle src_op)
 	}
 
 	res = _utee_cryp_state_copy(dst_op->state, src_op->state);
-	if (res != TEE_SUCCESS)
+	return ps_crypto_result(res);
+}
+
+void TEE_CopyOperation(TEE_OperationHandle dst_op, TEE_OperationHandle src_op)
+{
+	TEE_Result res = copy_operation(dst_op, src_op);
+
+	if (res)
 		TEE_Panic(res);
+}
+
+TEE_Result TEE_CopyOperation_PS(TEE_OperationHandle dst_op,
+				TEE_OperationHandle src_op)
+{
+	return __utee_ps_result(copy_operation(dst_op, src_op));
 }
 
 /* Cryptographic Operations API - Message Digest Functions */
 
-static void init_hash_operation(TEE_OperationHandle operation, const void *IV,
-				uint32_t IVLen)
+static TEE_Result init_hash_operation_res(TEE_OperationHandle operation,
+					  const void *IV, uint32_t IVLen)
 {
 	TEE_Result res;
 
@@ -905,13 +960,24 @@ static void init_hash_operation(TEE_OperationHandle operation, const void *IV,
 	 */
 	res = _utee_hash_init(operation->state, IV, IVLen);
 	if (res != TEE_SUCCESS)
-		TEE_Panic(res);
+		return ps_crypto_result(res);
 	operation->buffer_offs = 0;
 	operation->info.handleState |= TEE_HANDLE_FLAG_INITIALIZED;
+
+	return TEE_SUCCESS;
 }
 
-void TEE_DigestUpdate(TEE_OperationHandle operation,
-		      const void *chunk, size_t chunkSize)
+static void init_hash_operation(TEE_OperationHandle operation, const void *IV,
+				uint32_t IVLen)
+{
+	TEE_Result res = init_hash_operation_res(operation, IV, IVLen);
+
+	if (res)
+		TEE_Panic(res);
+}
+
+static TEE_Result digest_update(TEE_OperationHandle operation,
+				const void *chunk, size_t chunkSize)
 {
 	TEE_Result res = TEE_ERROR_GENERIC;
 
@@ -922,8 +988,22 @@ void TEE_DigestUpdate(TEE_OperationHandle operation,
 	operation->operationState = TEE_OPERATION_STATE_ACTIVE;
 
 	res = _utee_hash_update(operation->state, chunk, chunkSize);
-	if (res != TEE_SUCCESS)
+	return ps_crypto_result(res);
+}
+
+void TEE_DigestUpdate(TEE_OperationHandle operation,
+		      const void *chunk, size_t chunkSize)
+{
+	TEE_Result res = digest_update(operation, chunk, chunkSize);
+
+	if (res)
 		TEE_Panic(res);
+}
+
+TEE_Result TEE_DigestUpdate_PS(TEE_OperationHandle operation,
+			       const void *chunk, size_t chunkSize)
+{
+	return __utee_ps_result(digest_update(operation, chunk, chunkSize));
 }
 
 void __GP11_TEE_DigestUpdate(TEE_OperationHandle operation,
@@ -1051,8 +1131,8 @@ TEE_Result TEE_DigestExtract(TEE_OperationHandle operation, void *hash,
 
 /* Cryptographic Operations API - Symmetric Cipher Functions */
 
-void TEE_CipherInit(TEE_OperationHandle operation, const void *IV,
-		    size_t IVLen)
+static TEE_Result cipher_init(TEE_OperationHandle operation, const void *IV,
+			      size_t IVLen)
 {
 	TEE_Result res;
 
@@ -1066,25 +1146,50 @@ void TEE_CipherInit(TEE_OperationHandle operation, const void *IV,
 	    !(operation->key1))
 		TEE_Panic(0);
 
-	if (operation->operationState != TEE_OPERATION_STATE_INITIAL)
-		TEE_ResetOperation(operation);
-
+	/* The ECB modes take no IV */
 	if (IV && IVLen) {
 		if (operation->info.algorithm == TEE_ALG_AES_ECB_NOPAD ||
 		    operation->info.algorithm == TEE_ALG_DES_ECB_NOPAD ||
 		    operation->info.algorithm == TEE_ALG_DES3_ECB_NOPAD ||
 		    operation->info.algorithm == TEE_ALG_SM4_ECB_NOPAD)
-			TEE_Panic(0);
+			return TEE_PANIC_BAD_IV;
 	}
 
-	operation->operationState = TEE_OPERATION_STATE_ACTIVE;
-
+	/*
+	 * Initialize the cipher before updating the operation state, so
+	 * that the operation remains unchanged if the IV is refused. Once
+	 * libutee has checked the operation, an IV of the wrong length is
+	 * the reason for TEE_ERROR_BAD_PARAMETERS.
+	 */
 	res = _utee_cipher_init(operation->state, IV, IVLen);
+	if (res == TEE_ERROR_BAD_PARAMETERS)
+		return TEE_PANIC_BAD_IV;
 	if (res != TEE_SUCCESS)
-		TEE_Panic(res);
+		return ps_crypto_result(res);
 
+	if (operation->operationState != TEE_OPERATION_STATE_INITIAL)
+		reset_operation_state(operation);
+
+	operation->operationState = TEE_OPERATION_STATE_ACTIVE;
 	operation->buffer_offs = 0;
 	operation->info.handleState |= TEE_HANDLE_FLAG_INITIALIZED;
+
+	return TEE_SUCCESS;
+}
+
+void TEE_CipherInit(TEE_OperationHandle operation, const void *IV,
+		    size_t IVLen)
+{
+	TEE_Result res = cipher_init(operation, IV, IVLen);
+
+	if (res)
+		TEE_Panic(res);
+}
+
+TEE_Result TEE_CipherInit_PS(TEE_OperationHandle operation, const void *IV,
+			     size_t IVLen)
+{
+	return __utee_ps_result(cipher_init(operation, IV, IVLen));
 }
 
 void __GP11_TEE_CipherInit(TEE_OperationHandle operation, const void *IV,
@@ -1537,8 +1642,11 @@ TEE_Result __GP11_TEE_CipherDoFinal(TEE_OperationHandle operation,
 
 /* Cryptographic Operations API - MAC Functions */
 
-void TEE_MACInit(TEE_OperationHandle operation, const void *IV, size_t IVLen)
+static TEE_Result mac_init(TEE_OperationHandle operation, const void *IV,
+			   size_t IVLen)
 {
+	TEE_Result res = TEE_ERROR_GENERIC;
+
 	if (operation == TEE_HANDLE_NULL)
 		TEE_Panic(0);
 
@@ -1550,11 +1658,28 @@ void TEE_MACInit(TEE_OperationHandle operation, const void *IV, size_t IVLen)
 		TEE_Panic(0);
 
 	if (operation->operationState != TEE_OPERATION_STATE_INITIAL)
-		TEE_ResetOperation(operation);
+		reset_operation_state(operation);
 
-	operation->operationState = TEE_OPERATION_STATE_ACTIVE;
+	/* Active only once initialized: a masked failure leaves it initial */
+	res = init_hash_operation_res(operation, IV, IVLen);
+	if (!res)
+		operation->operationState = TEE_OPERATION_STATE_ACTIVE;
 
-	init_hash_operation(operation, IV, IVLen);
+	return res;
+}
+
+void TEE_MACInit(TEE_OperationHandle operation, const void *IV, size_t IVLen)
+{
+	TEE_Result res = mac_init(operation, IV, IVLen);
+
+	if (res)
+		TEE_Panic(res);
+}
+
+TEE_Result TEE_MACInit_PS(TEE_OperationHandle operation, const void *IV,
+			  size_t IVLen)
+{
+	return __utee_ps_result(mac_init(operation, IV, IVLen));
 }
 
 void __GP11_TEE_MACInit(TEE_OperationHandle operation, const void *IV,
@@ -1563,8 +1688,8 @@ void __GP11_TEE_MACInit(TEE_OperationHandle operation, const void *IV,
 	return TEE_MACInit(operation, IV, IVLen);
 }
 
-void TEE_MACUpdate(TEE_OperationHandle operation, const void *chunk,
-		   size_t chunkSize)
+static TEE_Result mac_update(TEE_OperationHandle operation, const void *chunk,
+			     size_t chunkSize)
 {
 	TEE_Result res;
 
@@ -1581,8 +1706,22 @@ void TEE_MACUpdate(TEE_OperationHandle operation, const void *chunk,
 		TEE_Panic(0);
 
 	res = _utee_hash_update(operation->state, chunk, chunkSize);
-	if (res != TEE_SUCCESS)
+	return ps_crypto_result(res);
+}
+
+void TEE_MACUpdate(TEE_OperationHandle operation, const void *chunk,
+		   size_t chunkSize)
+{
+	TEE_Result res = mac_update(operation, chunk, chunkSize);
+
+	if (res)
 		TEE_Panic(res);
+}
+
+TEE_Result TEE_MACUpdate_PS(TEE_OperationHandle operation, const void *chunk,
+			    size_t chunkSize)
+{
+	return __utee_ps_result(mac_update(operation, chunk, chunkSize));
 }
 
 void __GP11_TEE_MACUpdate(TEE_OperationHandle operation, const void *chunk,
@@ -1770,8 +1909,8 @@ TEE_Result __GP11_TEE_AEInit(TEE_OperationHandle operation, const void *nonce,
 			  payloadLen);
 }
 
-void TEE_AEUpdateAAD(TEE_OperationHandle operation, const void *AADdata,
-		     size_t AADdataLen)
+static TEE_Result ae_update_aad(TEE_OperationHandle operation,
+				const void *AADdata, size_t AADdataLen)
 {
 	TEE_Result res = TEE_SUCCESS;
 
@@ -1788,8 +1927,30 @@ void TEE_AEUpdateAAD(TEE_OperationHandle operation, const void *AADdata,
 		TEE_Panic(0);
 
 	res = _utee_authenc_update_aad(operation->state, AADdata, AADdataLen);
-	if (res != TEE_SUCCESS)
+	/*
+	 * CCM takes the AAD length in TEE_AEInit(). Once libutee has checked
+	 * the operation state, TEE_ERROR_BAD_STATE means more AAD than that.
+	 */
+	if (res == TEE_ERROR_BAD_STATE &&
+	    operation->info.algorithm == TEE_ALG_AES_CCM)
+		return TEE_PANIC_BAD_AAD_LENGTH;
+
+	return ps_crypto_result(res);
+}
+
+void TEE_AEUpdateAAD(TEE_OperationHandle operation, const void *AADdata,
+		     size_t AADdataLen)
+{
+	TEE_Result res = ae_update_aad(operation, AADdata, AADdataLen);
+
+	if (res)
 		TEE_Panic(res);
+}
+
+TEE_Result TEE_AEUpdateAAD_PS(TEE_OperationHandle operation,
+			      const void *AADdata, size_t AADdataLen)
+{
+	return __utee_ps_result(ae_update_aad(operation, AADdata, AADdataLen));
 }
 
 void __GP11_TEE_AEUpdateAAD(TEE_OperationHandle operation, const void *AADdata,
@@ -2612,9 +2773,9 @@ TEE_Result __GP11_TEE_AsymmetricVerifyDigest(TEE_OperationHandle operation,
 
 /* Cryptographic Operations API - Key Derivation Functions */
 
-void TEE_DeriveKey(TEE_OperationHandle operation,
-		   const TEE_Attribute *params, uint32_t paramCount,
-		   TEE_ObjectHandle derivedKey)
+static TEE_Result derive_key(TEE_OperationHandle operation,
+			     const TEE_Attribute *params, uint32_t paramCount,
+			     TEE_ObjectHandle derivedKey)
 {
 	struct utee_attribute ua[paramCount];
 	struct utee_object_info key_info = { };
@@ -2642,16 +2803,46 @@ void TEE_DeriveKey(TEE_OperationHandle operation,
 	if (res != TEE_SUCCESS)
 		TEE_Panic(res);
 
-	if (key_info.obj_type != TEE_TYPE_GENERIC_SECRET)
-		TEE_Panic(0);
 	if ((key_info.handle_flags & TEE_HANDLE_FLAG_INITIALIZED) != 0)
 		TEE_Panic(0);
+	if (key_info.obj_type != TEE_TYPE_GENERIC_SECRET)
+		return TEE_PANIC_INVALID_ALG_2;
 
 	__utee_from_attr(ua, params, paramCount);
 	res = _utee_cryp_derive_key(operation->state, ua, paramCount,
 				    (unsigned long)derivedKey);
-	if (res != TEE_SUCCESS)
+	switch (res) {
+	case TEE_ERROR_INVALID_PUBLIC_KEY:
+		return res;
+	case TEE_ERROR_BAD_PARAMETERS:
+		/* A missing or illegal operation parameter */
+		return TEE_PANIC_BAD_PARAMETERS;
+	default:
+		return ps_crypto_result(res);
+	}
+}
+
+void TEE_DeriveKey(TEE_OperationHandle operation,
+		   const TEE_Attribute *params, uint32_t paramCount,
+		   TEE_ObjectHandle derivedKey)
+{
+	TEE_Result res = derive_key(operation, params, paramCount, derivedKey);
+
+	if (res)
 		TEE_Panic(res);
+}
+
+TEE_Result TEE_DeriveKey_PS(TEE_OperationHandle operation,
+			    const TEE_Attribute *params, uint32_t paramCount,
+			    TEE_ObjectHandle derivedKey)
+{
+	TEE_Result res = derive_key(operation, params, paramCount, derivedKey);
+
+	/* Returned whether Panics are masked or not */
+	if (res == TEE_ERROR_INVALID_PUBLIC_KEY)
+		return res;
+
+	return __utee_ps_result(res);
 }
 
 void __GP11_TEE_DeriveKey(TEE_OperationHandle operation,
@@ -2705,6 +2896,14 @@ void TEE_GenerateRandom(void *randomBuffer, size_t randomBufferLen)
 	res = _utee_cryp_random_number_generate(randomBuffer, randomBufferLen);
 	if (res != TEE_SUCCESS)
 		TEE_Panic(res);
+}
+
+TEE_Result TEE_GenerateRandom_PS(void *randomBuffer, size_t randomBufferLen)
+{
+	TEE_Result res;
+
+	res = _utee_cryp_random_number_generate(randomBuffer, randomBufferLen);
+	return __utee_ps_result(ps_crypto_result(res));
 }
 
 void __GP11_TEE_GenerateRandom(void *randomBuffer, uint32_t randomBufferLen)

@@ -648,6 +648,21 @@ void TEE_GetSystemTime(TEE_Time *time)
 		TEE_Panic(res);
 }
 
+TEE_Result TEE_GetSystemTime_PS(TEE_Time *time)
+{
+	TEE_Result res = _utee_get_time(UTEE_TIME_CAT_SYSTEM, time);
+
+	/* Returned whether Panics are masked or not */
+	if (res != TEE_SUCCESS &&
+	    res != TEE_ERROR_TIME_NOT_SET &&
+	    res != TEE_ERROR_TIME_NEEDS_RESET &&
+	    res != TEE_ERROR_OVERFLOW &&
+	    res != TEE_ERROR_OUT_OF_MEMORY)
+		TEE_Panic(res);
+
+	return res;
+}
+
 TEE_Result TEE_Wait(uint32_t timeout)
 {
 	TEE_Result res = _utee_wait(timeout);
@@ -699,6 +714,20 @@ void TEE_GetREETime(TEE_Time *time)
 
 	if (res != TEE_SUCCESS)
 		TEE_Panic(res);
+}
+
+TEE_Result TEE_GetREETime_PS(TEE_Time *time)
+{
+	TEE_Result res = _utee_get_time(UTEE_TIME_CAT_REE, time);
+
+	/* Returned whether Panics are masked or not */
+	if (res != TEE_SUCCESS &&
+	    res != TEE_ERROR_TIME_NOT_SET &&
+	    res != TEE_ERROR_OVERFLOW &&
+	    res != TEE_ERROR_OUT_OF_MEMORY)
+		TEE_Panic(res);
+
+	return res;
 }
 
 void *TEE_Malloc(size_t len, uint32_t hint)
