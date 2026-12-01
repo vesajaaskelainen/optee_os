@@ -280,6 +280,9 @@ enum pkcs11_rc generate_rsa_keys(struct pkcs11_attribute_head *proc_params,
 
 size_t rsa_get_input_max_byte_size(TEE_OperationHandle op);
 
+/* Size in bytes of the RSA modulus of the operation key */
+size_t rsa_get_modulus_byte_size(struct active_processing *proc);
+
 enum pkcs11_rc do_asymm_derivation(struct pkcs11_session *session,
 				   struct pkcs11_attribute_head *proc_params,
 				   struct obj_attrs **head);
