@@ -1233,6 +1233,7 @@ static enum pkcs11_rc unwrap_rsa_aes_key(struct active_processing *proc,
 	uint32_t wrapped_key_size = 0;
 	uint32_t rsa_key_size = 0;
 	size_t target_key_size = 0;
+	const size_t kw_semiblock_len = 8;
 	TEE_Attribute attrs[2] = { };
 	size_t attr_count = 0;
 	uint32_t mgf_hash = 0;
@@ -1243,9 +1244,16 @@ static enum pkcs11_rc unwrap_rsa_aes_key(struct active_processing *proc,
 		return PKCS11_CKR_ARGUMENTS_BAD;
 
 	TEE_GetOperationInfo(proc->tee_op_handle, &info);
-	rsa_key_size = info.keySize / 8;
+	rsa_key_size = ROUNDUP_DIV(info.keySize, 8);
+
+	/* RSA OAEP of the AES key, then at least two KWP semiblocks */
+	if (data_sz < rsa_key_size ||
+	    data_sz - rsa_key_size < 2 * kw_semiblock_len ||
+	    (data_sz - rsa_key_size) % kw_semiblock_len)
+		return PKCS11_CKR_WRAPPED_KEY_LEN_RANGE;
+
 	wrapped_key_size = data_sz - rsa_key_size;
-	target_key_size = wrapped_key_size - 8;
+	target_key_size = wrapped_key_size - kw_semiblock_len;
 
 	*out_buf = TEE_Malloc(target_key_size, TEE_MALLOC_FILL_ZERO);
 	if (!*out_buf)
@@ -1260,6 +1268,19 @@ static enum pkcs11_rc unwrap_rsa_aes_key(struct active_processing *proc,
 				    attrs, attr_count,
 				    data, rsa_key_size,
 				    aes_key_value, &aes_key_size);
+	/*
+	 * A padding error (or a wrong label or MGF1 hash), or an AES key
+	 * of another size than the mechanism parameters give. GP gives
+	 * TEE_ERROR_CIPHERTEXT_INVALID for a padding error, the software
+	 * implementation TEE_ERROR_BAD_PARAMETERS.
+	 */
+	if (res == TEE_ERROR_BAD_PARAMETERS ||
+	    res == TEE_ERROR_CIPHERTEXT_INVALID ||
+	    res == TEE_ERROR_SHORT_BUFFER ||
+	    (!res && aes_key_size != ctx->aes_key_bits / 8)) {
+		rc = PKCS11_CKR_WRAPPED_KEY_INVALID;
+		goto out;
+	}
 	if (res) {
 		rc = tee2pkcs_error(res);
 		goto out;
