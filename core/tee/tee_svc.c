@@ -81,6 +81,19 @@ static const bool crypto_ecc_en = 1;
 static const bool crypto_ecc_en;
 #endif
 
+/* GP TEE Internal Core API v1.4: ML-KEM and ML-DSA */
+static const bool crypto_nistpqc_crystals_en =
+	IS_ENABLED(CFG_CRYPTO_MLKEM) && IS_ENABLED(CFG_CRYPTO_MLDSA);
+
+/*
+ * GP TEE Internal Core API v1.4: SLH-DSA, Falcon, FrodoKEM, NTRU and the
+ * stateful hash-based signatures LMS, XMSS and WOTS are not supported
+ */
+static const bool crypto_not_supported;
+
+/* The most data TEE_CipherUpdate() returns beyond the input, in bytes */
+static const uint32_t crypto_max_retained_data = TEE_MAX_RETAINED_DATA;
+
 /*
  * Trusted storage anti rollback protection level
  * 100: Antirollback enforced at REE level
@@ -328,6 +341,54 @@ const struct tee_props tee_propset_tee[] = {
 		.prop_type = USER_TA_PROP_TYPE_BOOL,
 		.data = &crypto_ecc_en,
 		.len = sizeof(crypto_ecc_en)
+	},
+	{
+		.name = "gpd.tee.cryptography.NISTpqc.crystals",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_nistpqc_crystals_en,
+		.len = sizeof(crypto_nistpqc_crystals_en)
+	},
+	{
+		.name = "gpd.tee.cryptography.falcon",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_not_supported,
+		.len = sizeof(crypto_not_supported)
+	},
+	{
+		.name = "gpd.tee.cryptography.NISTpqc.SLHDSA",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_not_supported,
+		.len = sizeof(crypto_not_supported)
+	},
+	{
+		.name = "gpd.tee.cryptography.statefulVerification",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_not_supported,
+		.len = sizeof(crypto_not_supported)
+	},
+	{
+		.name = "gpd.tee.cryptography.statefulSignatures",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_not_supported,
+		.len = sizeof(crypto_not_supported)
+	},
+	{
+		.name = "gpd.tee.cryptography.FrodoKEM",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_not_supported,
+		.len = sizeof(crypto_not_supported)
+	},
+	{
+		.name = "gpd.tee.cryptography.NTRU",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_not_supported,
+		.len = sizeof(crypto_not_supported)
+	},
+	{
+		.name = "gpd.tee.cryptography.maxRetainedData",
+		.prop_type = USER_TA_PROP_TYPE_U32,
+		.data = &crypto_max_retained_data,
+		.len = sizeof(crypto_max_retained_data)
 	},
 	{
 		.name = "gpd.tee.trustedStorage.antiRollback.protectionLevel",
