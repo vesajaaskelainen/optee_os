@@ -108,8 +108,8 @@ bool TEE_MaskCancellation(void);
 
 /* System API - Memory Management */
 
-TEE_Result TEE_CheckMemoryAccessRights(uint32_t accessFlags, void *buffer,
-				       size_t size);
+TEE_Result TEE_CheckMemoryAccessRights(uint32_t accessFlags,
+				       const void *buffer, size_t size);
 TEE_Result __GP11_TEE_CheckMemoryAccessRights(uint32_t accessFlags,
 					      void *buffer, uint32_t size);
 

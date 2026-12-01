@@ -234,7 +234,8 @@ static void update_out_gp11_param(__GP11_TEE_Param params[TEE_NUM_PARAMS],
 	}
 }
 
-static bool bufs_intersect(void *buf1, size_t sz1, void *buf2, size_t sz2)
+static bool bufs_intersect(const void *buf1, size_t sz1, const void *buf2,
+			   size_t sz2)
 {
 	vaddr_t b1 = (vaddr_t)buf1;
 	vaddr_t b2 = (vaddr_t)buf2;
@@ -250,8 +251,8 @@ static bool bufs_intersect(void *buf1, size_t sz1, void *buf2, size_t sz2)
 	return true;
 }
 
-static TEE_Result check_mem_access_rights_params(uint32_t flags, void *buf,
-						 size_t len)
+static TEE_Result check_mem_access_rights_params(uint32_t flags,
+						 const void *buf, size_t len)
 {
 	size_t n = 0;
 
@@ -558,8 +559,8 @@ bool TEE_MaskCancellation(void)
 
 /* System API - Memory Management */
 
-TEE_Result TEE_CheckMemoryAccessRights(uint32_t accessFlags, void *buffer,
-				       size_t size)
+TEE_Result TEE_CheckMemoryAccessRights(uint32_t accessFlags,
+				       const void *buffer, size_t size)
 {
 	uint32_t flags = accessFlags;
 
