@@ -219,6 +219,8 @@
 #define TEE_MODE_MAC			   0x00000004
 #define TEE_MODE_DIGEST			   0x00000005
 #define TEE_MODE_DERIVE			   0x00000006
+#define TEE_MODE_ENCAPSULATE		   0x00000007
+#define TEE_MODE_DECAPSULATE		   0x00000008
 #define TEE_MODE_ILLEGAL_VALUE		   0x7FFFFFFF
 
 /* Other constants */
@@ -248,6 +250,8 @@
 #define TEE_USAGE_SIGN                     0x00000010
 #define TEE_USAGE_VERIFY                   0x00000020
 #define TEE_USAGE_DERIVE                   0x00000040
+#define TEE_USAGE_ENCAPSULATE              0x00000080
+#define TEE_USAGE_DECAPSULATE              0x00000100
 #define TEE_USAGE_ILLEGAL_VALUE            0x00800000
 #define TEE_HANDLE_FLAG_PERSISTENT         0x00010000
 #define TEE_HANDLE_FLAG_INITIALIZED        0x00020000
@@ -261,6 +265,8 @@
 #define TEE_OPERATION_ASYMMETRIC_CIPHER    6
 #define TEE_OPERATION_ASYMMETRIC_SIGNATURE 7
 #define TEE_OPERATION_KEY_DERIVATION       8
+#define TEE_OPERATION_ENCAPSULATE          9
+#define TEE_OPERATION_DECAPSULATE          0xA
 #define TEE_OPERATION_STATE_INITIAL        0x00000000
 #define TEE_OPERATION_STATE_ACTIVE         0x00000001
 #define TEE_OPERATION_STATE_EXTRACTING     0x00000002
@@ -410,6 +416,17 @@
 #define TEE_ALG_SM3                             0x50000007
 #define TEE_ALG_X25519                          0x80000044
 #define TEE_ALG_X448                            0x80000045
+#define TEE_ALG_MLDSA                           0x50000104
+#define TEE_ALG_FALCON                          0x50000105
+#define TEE_ALG_FRODOKEM                        0x50000106
+#define TEE_ALG_NTRU                            0x50000107
+#define TEE_ALG_SLHDSA                          0x50000108
+#define TEE_ALG_MLKEM                           0x50000109
+#define TEE_ALG_LMS                             0x5000010A
+#define TEE_ALG_LMOTS                           0x5000010B
+#define TEE_ALG_XMSS                            0x5000010C
+#define TEE_ALG_XMSSMT                          0x5000010D
+#define TEE_ALG_WOTS                            0x5000010E
 #define TEE_ALG_SM4_ECB_PKCS5                   0x10000015
 #define TEE_ALG_SM4_CBC_PKCS5                   0x10000115
 #define TEE_ALG_CHACHA20                        0x10000016
@@ -466,6 +483,22 @@
 #define TEE_TYPE_SM2_KEP_KEYPAIR            0xA1000046
 #define TEE_TYPE_SM2_PKE_PUBLIC_KEY         0xA0000047
 #define TEE_TYPE_SM2_PKE_KEYPAIR            0xA1000047
+#define TEE_TYPE_LMS_PUBLIC_KEY             0xA0000050
+#define TEE_TYPE_LMS_KEYPAIR                0xA1000050
+#define TEE_TYPE_XMSS_PUBLIC_KEY            0xA0000051
+#define TEE_TYPE_XMSS_KEYPAIR               0xA1000051
+#define TEE_TYPE_SLHDSA_PUBLIC_KEY          0xA0000052
+#define TEE_TYPE_SLHDSA_KEYPAIR             0xA1000052
+#define TEE_TYPE_MLDSA_PUBLIC_KEY           0xA0000053
+#define TEE_TYPE_MLDSA_KEYPAIR              0xA1000053
+#define TEE_TYPE_FALCON_PUBLIC_KEY          0xA0000054
+#define TEE_TYPE_FALCON_KEYPAIR             0xA1000054
+#define TEE_TYPE_MLKEM_PUBLIC_KEY           0xA0000055
+#define TEE_TYPE_MLKEM_KEYPAIR              0xA1000055
+#define TEE_TYPE_FRODOKEM_PUBLIC_KEY        0xA0000056
+#define TEE_TYPE_FRODOKEM_KEYPAIR           0xA1000056
+#define TEE_TYPE_NTRU_PUBLIC_KEY            0xA0000057
+#define TEE_TYPE_NTRU_KEYPAIR               0xA1000057
 #define TEE_TYPE_HKDF                       0xA000004A
 #define TEE_TYPE_GENERIC_SECRET             0xA0000000
 #define TEE_TYPE_CORRUPTED_OBJECT           0xA00000BE
@@ -555,6 +588,31 @@
 #define TEE_ATTR_HKDF_INFO                  0xD0000A46
 #define TEE_ATTR_HKDF_HASH_ALGORITHM        0xF0000B46
 #define TEE_ATTR_KDF_KEY_SIZE               0xF0000C46
+/*
+ * The flag bits of some GP v1.4 post-quantum attribute IDs do not match the
+ * specification's attribute table: the ML-DSA and ML-KEM keys, the ML-KEM
+ * seed and the SLH-DSA public seed hold binary data but have
+ * TEE_ATTR_FLAG_VALUE set, and the ML-DSA and ML-KEM private values and the
+ * ML-KEM seed are protected but have TEE_ATTR_FLAG_PUBLIC set.
+ */
+#define TEE_ATTR_HASH_TYPE                  0xF0000D01
+#define TEE_ATTR_OPTIMIZATION               0xF0000D02
+#define TEE_ATTR_SLHDSA_PUBLIC_SEED         0xF0000D03
+#define TEE_ATTR_LMOTS_PARAMSET_ID          0xF0000D04
+#define TEE_ATTR_LMS_PARAMSET_ID            0xF0000D05
+#define TEE_ATTR_WOTSPLUS_PARAMSET_ID       0xF0000D06
+#define TEE_ATTR_XMSS_PARAMSET_ID           0xF0000D07
+#define TEE_ATTR_XMSSMT_PARAMSET_ID         0xF0000D08
+#define TEE_ATTR_XMSS_MULTITREE             0xF0000D09
+#define TEE_ATTR_FRODOKEM_PRG               0xF0000D0A
+#define TEE_ATTR_FRODOKEM_EPHEMERAL         0xF0000D0B
+#define TEE_ATTR_MLDSA_PUBLIC_VALUE         0xF0000D0C
+#define TEE_ATTR_MLDSA_PRIVATE_VALUE        0xF0000D0D
+#define TEE_ATTR_MLKEM_PUBLIC_VALUE         0xF0000D0E
+#define TEE_ATTR_MLKEM_PRIVATE_VALUE        0xF0000D0F
+#define TEE_ATTR_MLKEM_SEED                 0xF0000D10
+#define TEE_ATTR_MLKEM_IS_SEED              0xF0000D11
+#define TEE_ATTR_SLHDSA_ROOT                0xC0000B01
 
 /* Reserved for testing and validation, treated as undefined attributes */
 #define TEE_ATTR_ILLEGAL_PRIVATE_REF        0xCEFFFFFF
