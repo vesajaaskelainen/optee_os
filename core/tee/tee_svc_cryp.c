@@ -4201,6 +4201,8 @@ dh_out:
 				     key_public.y);
 
 		res = crypto_acipher_verify_ecc_public_key(&key_public);
+		if (res == TEE_ERROR_BAD_PARAMETERS)
+			res = TEE_ERROR_INVALID_PUBLIC_KEY;
 		if (res != TEE_SUCCESS)
 			goto ecdh_out;
 
@@ -4384,6 +4386,10 @@ ecdh_out:
 							  pt_secret,
 							  &pt_secret_len);
 
+		/* RFC 7748: a low order point gives an all zero secret */
+		if (res == TEE_ERROR_SECURITY)
+			res = TEE_ERROR_INVALID_PUBLIC_KEY;
+
 		if (res == TEE_SUCCESS) {
 			sk->key_size = pt_secret_len;
 			so->info.handleFlags |= TEE_HANDLE_FLAG_INITIALIZED;
@@ -4425,6 +4431,10 @@ ecdh_out:
 							x448_pub_key,
 							pt_secret,
 							&pt_secret_len);
+
+		/* RFC 7748: a low order point gives an all zero secret */
+		if (res == TEE_ERROR_SECURITY)
+			res = TEE_ERROR_INVALID_PUBLIC_KEY;
 
 		if (res == TEE_SUCCESS) {
 			sk->key_size = pt_secret_len;
