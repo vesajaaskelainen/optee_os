@@ -104,6 +104,8 @@
 #define TEE_ERROR_STORAGE_NOT_AVAILABLE_2 0xF0100004
 #define TEE_ERROR_UNSUPPORTED_VERSION     0xF0100005
 #define TEE_ERROR_CIPHERTEXT_INVALID      0xF0100006
+#define TEE_ERROR_INVALID_PUBLIC_KEY      0xF0100007
+#define TEE_ERROR_DATA_TO_WRITE           0xF0100008
 #define TEE_ERROR_GENERIC                 0xFFFF0000
 #define TEE_ERROR_ACCESS_DENIED           0xFFFF0001
 #define TEE_ERROR_CANCEL                  0xFFFF0002
@@ -130,6 +132,32 @@
 #define TEE_ERROR_SIGNATURE_INVALID       0xFFFF3072
 #define TEE_ERROR_TIME_NOT_SET            0xFFFF5000
 #define TEE_ERROR_TIME_NEEDS_RESET        0xFFFF5001
+
+/*
+ * Panic codes: with panics masked (GP v1.4 TEE_MaskPanics()), functions
+ * that would panic may return these instead
+ */
+#define TEE_PANIC_ALREADY_OPEN            0xF010FF01
+#define TEE_PANIC_BAD_AAD_LENGTH          0xF010FF02
+#define TEE_PANIC_BAD_CIPHERTEXT          0xF010FF03
+#define TEE_PANIC_BAD_ID                  0xF010FF04
+#define TEE_PANIC_BAD_INPUT_LENGTH        0xF010FF05
+#define TEE_PANIC_BAD_IV                  0xF010FF06
+#define TEE_PANIC_BAD_PARAMETERS          0xF010FF07
+#define TEE_PANIC_CRYPTO_FAILURE          0xF010FF08
+#define TEE_PANIC_HARDWARE_FAILURE        0xF010FF09
+#define TEE_PANIC_INSUFFICIENT_ENTROPY    0xF010FF0A
+#define TEE_PANIC_INVALID_ALG             0xF010FF0B
+#define TEE_PANIC_INVALID_ALG_2           0xF010FF0C
+#define TEE_PANIC_INVALID_MEMORY          0xF010FF0D
+#define TEE_PANIC_INVALID_MODE            0xF010FF0E
+#define TEE_PANIC_INVALID_MODE_2          0xF010FF0F
+#define TEE_PANIC_INVALID_SIZE            0xF010FF10
+#define TEE_PANIC_INVALID_SIZE_2          0xF010FF11
+#define TEE_PANIC_MISSING_PARAMETER       0xF010FF12
+#define TEE_PANIC_NOT_DISJOINT            0xF010FF13
+#define TEE_PANIC_NO_SHARE                0xF010FF14
+#define TEE_PANIC_NULL_SOURCE             0xF010FF15
 
 /* Parameter Type Constants */
 #define TEE_PARAM_TYPE_NONE             0
@@ -164,11 +192,18 @@
 #define TEE_MEMORY_ACCESS_READ             0x00000001
 #define TEE_MEMORY_ACCESS_WRITE            0x00000002
 #define TEE_MEMORY_ACCESS_ANY_OWNER        0x00000004
+#define TEE_MEMORY_ACCESS_INVALID          0x80000000
 
 /* Memory Management Constant */
 #define TEE_MALLOC_FILL_ZERO               0x00000000
 #define TEE_MALLOC_NO_FILL                 0x00000001
 #define TEE_MALLOC_NO_SHARE                0x00000002
+
+/*
+ * The most data a cipher operation retains between calls, in bytes: two
+ * blocks, for AES CTS and XTS
+ */
+#define TEE_MAX_RETAINED_DATA              32
 
 /* TEE_Whence Constants */
 #define TEE_DATA_SEEK_SET		   0x00000000
@@ -201,7 +236,10 @@
 /* Deprecated, replaced by TEE_DATA_FLAG_OVERWRITE */
 #define TEE_DATA_FLAG_EXCLUSIVE            TEE_DATA_FLAG_OVERWRITE
 #define TEE_DATA_FLAG_ILLEGAL_VALUE        0x00800000
-#define TEE_DATA_MAX_POSITION              0xFFFFFFFF
+/* The largest supported persistent object, in bytes */
+#define TEE_DATA_MAX_POSITION_LONG         0xFFFFFFFF
+/* Deprecated, replaced by TEE_DATA_MAX_POSITION_LONG */
+#define TEE_DATA_MAX_POSITION              TEE_DATA_MAX_POSITION_LONG
 #define TEE_OBJECT_ID_MAX_LEN              64
 #define TEE_USAGE_EXTRACTABLE              0x00000001
 #define TEE_USAGE_ENCRYPT                  0x00000002
@@ -228,8 +266,10 @@
 #define TEE_OPERATION_STATE_EXTRACTING     0x00000002
 
 /* Algorithm Identifiers */
+#define TEE_ALG_NONE                            0x10000000
 #define TEE_ALG_AES_ECB_NOPAD                   0x10000010
 #define TEE_ALG_AES_CBC_NOPAD                   0x10000110
+#define TEE_ALG_AES_CBC_PKCS5                   0x10000112
 #define TEE_ALG_AES_CTR                         0x10000210
 #define TEE_ALG_AES_CTS                         0x10000310
 #define TEE_ALG_AES_XTS                         0x10000410
@@ -240,10 +280,12 @@
 #define TEE_ALG_AES_GCM                         0x40000810
 #define TEE_ALG_DES_ECB_NOPAD                   0x10000011
 #define TEE_ALG_DES_CBC_NOPAD                   0x10000111
+#define TEE_ALG_DES_CBC_PKCS5                   0x10000118
 #define TEE_ALG_DES_CBC_MAC_NOPAD               0x30000111
 #define TEE_ALG_DES_CBC_MAC_PKCS5               0x30000511
 #define TEE_ALG_DES3_ECB_NOPAD                  0x10000013
 #define TEE_ALG_DES3_CBC_NOPAD                  0x10000113
+#define TEE_ALG_DES3_CBC_PKCS5                  0x10000119
 #define TEE_ALG_DES3_CBC_MAC_NOPAD              0x30000113
 #define TEE_ALG_DES3_CBC_MAC_PKCS5              0x30000513
 #define TEE_ALG_SM4_ECB_NOPAD                   0x10000014
@@ -370,6 +412,9 @@
 #define TEE_ALG_X448                            0x80000045
 #define TEE_ALG_SM4_ECB_PKCS5                   0x10000015
 #define TEE_ALG_SM4_CBC_PKCS5                   0x10000115
+#define TEE_ALG_CHACHA20                        0x10000016
+#define TEE_ALG_CHACHA20_POLY1305               0x10000017
+#define TEE_ALG_POLY1305                        0x30000020
 #define TEE_ALG_ILLEGAL_VALUE                   0xEFFFFFFF
 
 #define TEE_ALG_SHA3_224                        0x50000008
@@ -378,6 +423,8 @@
 #define TEE_ALG_SHA3_512                        0x5000000B
 #define TEE_ALG_SHAKE128                        0x50000101
 #define TEE_ALG_SHAKE256                        0x50000102
+#define TEE_ALG_SHAKE256_192                    0x50000103
+#define TEE_ALG_SHA256_192                      0x5000000C
 
 /* Object Types */
 
@@ -385,6 +432,8 @@
 #define TEE_TYPE_DES                        0xA0000011
 #define TEE_TYPE_DES3                       0xA0000013
 #define TEE_TYPE_SM4                        0xA0000014
+#define TEE_TYPE_CHACHA20                   0xA0000015
+#define TEE_TYPE_POLY1305                   0xA0000020
 #define TEE_TYPE_HMAC_MD5                   0xA0000001
 #define TEE_TYPE_HMAC_SHA1                  0xA0000002
 #define TEE_TYPE_HMAC_SHA224                0xA0000003
