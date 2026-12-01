@@ -941,7 +941,7 @@ TEE_Result TEE_WriteObjectData(TEE_ObjectHandle object, const void *buffer,
 		goto out;
 	}
 
-	if (size > TEE_DATA_MAX_POSITION) {
+	if (size > TEE_DATA_MAX_POSITION_LONG) {
 		res = TEE_ERROR_OVERFLOW;
 		goto out;
 	}
@@ -1009,14 +1009,16 @@ TEE_Result TEE_SeekObjectData(TEE_ObjectHandle object, intmax_t offset,
 
 	switch (whence) {
 	case TEE_DATA_SEEK_SET:
-		if (offset > 0 && (uint32_t)offset > TEE_DATA_MAX_POSITION) {
+		if (offset > 0 &&
+		    (uint32_t)offset > TEE_DATA_MAX_POSITION_LONG) {
 			res = TEE_ERROR_OVERFLOW;
 			goto out;
 		}
 		break;
 	case TEE_DATA_SEEK_CUR:
 		if (offset > 0 &&
-		    ((uint32_t)offset + info.data_pos > TEE_DATA_MAX_POSITION ||
+		    ((uint32_t)offset + info.data_pos >
+		     TEE_DATA_MAX_POSITION_LONG ||
 		     (uint32_t)offset + info.data_pos < info.data_pos)) {
 			res = TEE_ERROR_OVERFLOW;
 			goto out;
@@ -1025,7 +1027,7 @@ TEE_Result TEE_SeekObjectData(TEE_ObjectHandle object, intmax_t offset,
 	case TEE_DATA_SEEK_END:
 		if (offset > 0 &&
 		    ((uint32_t)offset + info.data_size >
-		     TEE_DATA_MAX_POSITION ||
+		     TEE_DATA_MAX_POSITION_LONG ||
 		     (uint32_t)offset + info.data_size < info.data_size)) {
 			res = TEE_ERROR_OVERFLOW;
 			goto out;
