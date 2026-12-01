@@ -4923,9 +4923,18 @@ TEE_Result syscall_asymm_operate(unsigned long state,
 				continue;
 			}
 
-			if (cs->algo != TEE_ALG_RSAES_PKCS1_V1_5 &&
-			    params[n].attributeID ==
+			if (cs->algo == TEE_ALG_RSAES_PKCS1_V1_5)
+				continue;
+
+			if (params[n].attributeID ==
 			    TEE_ATTR_RSA_OAEP_MGF_HASH) {
+				mgf_algo = params[n].content.value.a;
+				continue;
+			}
+
+			/* GP v1.3.1 form: the algorithm in a buffer */
+			if (params[n].attributeID ==
+			    __OPTEE_ATTR_RSA_OAEP_MGF_HASH) {
 				void *buf = params[n].content.ref.buffer;
 
 				if (params[n].content.ref.length !=
