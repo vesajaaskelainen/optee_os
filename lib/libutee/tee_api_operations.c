@@ -208,6 +208,8 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 		fallthrough;
 	case TEE_ALG_AES_CTR:
 	case TEE_ALG_AES_GCM:
+	case TEE_ALG_CHACHA20:
+	case TEE_ALG_CHACHA20_POLY1305:
 		if (mode == TEE_MODE_ENCRYPT)
 			req_key_usage = TEE_USAGE_ENCRYPT;
 		else if (mode == TEE_MODE_DECRYPT)
@@ -358,6 +360,7 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 	case TEE_ALG_HMAC_SHA3_384:
 	case TEE_ALG_HMAC_SHA3_512:
 	case TEE_ALG_HMAC_SM3:
+	case TEE_ALG_POLY1305:
 		if (mode != TEE_MODE_MAC)
 			return TEE_ERROR_NOT_SUPPORTED;
 		req_key_usage = TEE_USAGE_MAC;
@@ -2067,6 +2070,13 @@ TEE_Result TEE_AEInit(TEE_OperationHandle operation, const void *nonce,
 		}
 	}
 
+	/* From GP spec: for ChaCha20-Poly1305, SHALL be 128 */
+	if (operation->info.algorithm == TEE_ALG_CHACHA20_POLY1305 &&
+	    tagLen != 128) {
+		res = TEE_ERROR_NOT_SUPPORTED;
+		goto out;
+	}
+
 	res = _utee_authenc_init(operation->state, nonce, nonceLen, tagLen / 8,
 				 AADLen, payloadLen);
 	if (res != TEE_SUCCESS)
@@ -3262,6 +3272,18 @@ TEE_Result TEE_IsAlgorithmSupported(uint32_t alg, uint32_t element)
 	}
 	if (IS_ENABLED(CFG_CRYPTO_SM3)) {
 		if (alg == TEE_ALG_SM3)
+			goto check_element_none;
+	}
+	if (IS_ENABLED(CFG_CRYPTO_CHACHA20)) {
+		if (alg == TEE_ALG_CHACHA20)
+			goto check_element_none;
+	}
+	if (IS_ENABLED(CFG_CRYPTO_POLY1305)) {
+		if (alg == TEE_ALG_POLY1305)
+			goto check_element_none;
+	}
+	if (IS_ENABLED(CFG_CRYPTO_CHACHA20_POLY1305)) {
+		if (alg == TEE_ALG_CHACHA20_POLY1305)
 			goto check_element_none;
 	}
 	if (IS_ENABLED(CFG_CRYPTO_SM4)) {
