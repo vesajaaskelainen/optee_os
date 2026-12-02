@@ -339,7 +339,14 @@ enum pkcs11_rc tee_ae_decrypt_final(struct pkcs11_session *session,
 	TEE_Free(ctx->pending_tag);
 	ctx->pending_tag = NULL;
 
-	rc = tee2pkcs_error(res);
+	/*
+	 * A tag that does not match is invalid encrypted data: C_Decrypt()
+	 * and C_DecryptFinal() have no CKR_SIGNATURE_INVALID.
+	 */
+	if (res == TEE_ERROR_MAC_INVALID)
+		rc = PKCS11_CKR_ENCRYPTED_DATA_INVALID;
+	else
+		rc = tee2pkcs_error(res);
 	if (rc)
 		goto out;
 
