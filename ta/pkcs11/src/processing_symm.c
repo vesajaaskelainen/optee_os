@@ -46,6 +46,7 @@ bool processing_is_tee_symm(enum pkcs11_mechanism_id proc_id)
 	/* Ciphering */
 	case PKCS11_CKM_AES_ECB:
 	case PKCS11_CKM_AES_CBC:
+	case PKCS11_CKM_AES_CBC_PAD:
 	case PKCS11_CKM_AES_CTS:
 	case PKCS11_CKM_AES_CTR:
 	case PKCS11_CKM_AES_GCM:
@@ -67,6 +68,7 @@ pkcs2tee_algorithm(uint32_t *tee_id, struct pkcs11_attribute_head *proc_params)
 		/* AES flavors */
 		{ PKCS11_CKM_AES_ECB, TEE_ALG_AES_ECB_NOPAD },
 		{ PKCS11_CKM_AES_CBC, TEE_ALG_AES_CBC_NOPAD },
+		{ PKCS11_CKM_AES_CBC_PAD, TEE_ALG_AES_CBC_PKCS5 },
 		{ PKCS11_CKM_AES_ECB_ENCRYPT_DATA, TEE_ALG_AES_ECB_NOPAD },
 		{ PKCS11_CKM_AES_CBC_ENCRYPT_DATA, TEE_ALG_AES_CBC_NOPAD },
 		{ PKCS11_CKM_AES_CTR, TEE_ALG_AES_CTR },
@@ -599,6 +601,7 @@ init_tee_operation(struct pkcs11_session *session,
 		rc = PKCS11_CKR_OK;
 		break;
 	case PKCS11_CKM_AES_CBC:
+	case PKCS11_CKM_AES_CBC_PAD:
 	case PKCS11_CKM_AES_CTS:
 		if (proc_params->size != 16)
 			return PKCS11_CKR_MECHANISM_PARAM_INVALID;
@@ -656,6 +659,7 @@ enum pkcs11_rc init_symm_operation(struct pkcs11_session *session,
 /* Validate input buffer size as per PKCS#11 constraints */
 static enum pkcs11_rc input_data_size_is_valid(struct active_processing *proc,
 					       enum processing_func function,
+					       enum processing_step step,
 					       size_t in_size)
 {
 	switch (proc->mecha_type) {
@@ -666,6 +670,13 @@ static enum pkcs11_rc input_data_size_is_valid(struct active_processing *proc,
 			return PKCS11_CKR_DATA_LEN_RANGE;
 		if (function == PKCS11_FUNCTION_DECRYPT &&
 		    in_size % TEE_AES_BLOCK_SIZE)
+			return PKCS11_CKR_ENCRYPTED_DATA_LEN_RANGE;
+		break;
+	case PKCS11_CKM_AES_CBC_PAD:
+		/* Any length to encrypt, whole blocks of ciphertext */
+		if (function == PKCS11_FUNCTION_DECRYPT &&
+		    step == PKCS11_FUNC_STEP_ONESHOT &&
+		    (!in_size || in_size % TEE_AES_BLOCK_SIZE))
 			return PKCS11_CKR_ENCRYPTED_DATA_LEN_RANGE;
 		break;
 	case PKCS11_CKM_AES_CTS:
@@ -730,6 +741,33 @@ static enum pkcs11_rc input_sign_size_is_valid(struct active_processing *proc,
  * @ptype - invocation parameter types
  * @params - invocation parameter references
  */
+/*
+ * TEE_CipherDoFinal() of a cipher processing. A wrong CKM_AES_CBC_PAD
+ * padding would panic the TA, so Panics are masked for the call:
+ * libutee then reports an invalid ciphertext as TEE_PANIC_BAD_CIPHERTEXT.
+ */
+static enum pkcs11_rc cipher_do_final(struct active_processing *proc,
+				      const void *in_buf, size_t in_size,
+				      void *out_buf, size_t *out_size)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	if (proc->mecha_type != PKCS11_CKM_AES_CBC_PAD)
+		return tee2pkcs_error(TEE_CipherDoFinal(proc->tee_op_handle,
+							in_buf, in_size,
+							out_buf, out_size));
+
+	TEE_MaskPanics(true);
+	res = TEE_CipherDoFinal(proc->tee_op_handle, in_buf, in_size, out_buf,
+				out_size);
+	TEE_MaskPanics(false);
+
+	if (res == TEE_PANIC_BAD_CIPHERTEXT)
+		return PKCS11_CKR_ENCRYPTED_DATA_INVALID;
+
+	return tee2pkcs_error(res);
+}
+
 enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 				   enum processing_func function,
 				   enum processing_step step,
@@ -782,7 +820,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 	}
 
 	if (step != PKCS11_FUNC_STEP_FINAL) {
-		rc = input_data_size_is_valid(proc, function, in_size);
+		rc = input_data_size_is_valid(proc, function, step, in_size);
 		if (rc)
 			return rc;
 	}
@@ -828,6 +866,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 
 	case PKCS11_CKM_AES_ECB:
 	case PKCS11_CKM_AES_CBC:
+	case PKCS11_CKM_AES_CBC_PAD:
 	case PKCS11_CKM_AES_CTS:
 	case PKCS11_CKM_AES_CTR:
 		if (step == PKCS11_FUNC_STEP_FINAL ||
@@ -1003,6 +1042,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 
 	case PKCS11_CKM_AES_ECB:
 	case PKCS11_CKM_AES_CBC:
+	case PKCS11_CKM_AES_CBC_PAD:
 	case PKCS11_CKM_AES_CTS:
 	case PKCS11_CKM_AES_CTR:
 		if (step == PKCS11_FUNC_STEP_ONESHOT && !in_buf) {
@@ -1013,11 +1053,9 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 		switch (function) {
 		case PKCS11_FUNCTION_ENCRYPT:
 		case PKCS11_FUNCTION_DECRYPT:
-			res = TEE_CipherDoFinal(proc->tee_op_handle,
-						in_buf, in_size,
-						out_buf, &out_size);
+			rc = cipher_do_final(proc, in_buf, in_size, out_buf,
+					     &out_size);
 			output_data = true;
-			rc = tee2pkcs_error(res);
 			break;
 		default:
 			TEE_Panic(function);
@@ -1196,6 +1234,14 @@ enum pkcs11_rc wrap_data_by_symm_enc(struct pkcs11_session *session,
 			TEE_Free(in_buf);
 
 		return tee2pkcs_error(res);
+	case PKCS11_CKM_AES_CBC_PAD:
+		/* libutee pads, and asks for the padded size if short */
+		res = TEE_CipherDoFinal(proc->tee_op_handle, data, data_sz,
+					out_buf, &tmp_sz);
+		if (res == TEE_SUCCESS || res == TEE_ERROR_SHORT_BUFFER)
+			*out_sz = tmp_sz;
+
+		return tee2pkcs_error(res);
 	case PKCS11_CKM_AES_GCM:
 		required = data_sz + tee_ae_tag_size(session);
 		if (*out_sz < required) {
@@ -1236,12 +1282,14 @@ enum pkcs11_rc unwrap_key_by_symm(struct pkcs11_session *session, void *data,
 	size_t tmp_sz = 0;
 	size_t tag_sz = 0;
 
-	if (input_data_size_is_valid(proc, PKCS11_FUNCTION_DECRYPT, data_sz))
+	if (input_data_size_is_valid(proc, PKCS11_FUNCTION_DECRYPT,
+				     PKCS11_FUNC_STEP_ONESHOT, data_sz))
 		return PKCS11_CKR_WRAPPED_KEY_LEN_RANGE;
 
 	switch (proc->mecha_type) {
 	case PKCS11_CKM_AES_ECB:
 	case PKCS11_CKM_AES_CBC:
+	case PKCS11_CKM_AES_CBC_PAD:
 		*out_sz = 0;
 		res = TEE_CipherDoFinal(proc->tee_op_handle, data, data_sz,
 					NULL, &tmp_sz);
@@ -1255,10 +1303,9 @@ enum pkcs11_rc unwrap_key_by_symm(struct pkcs11_session *session, void *data,
 		if (!*out_buf)
 			return PKCS11_CKR_DEVICE_MEMORY;
 
-		res = TEE_CipherDoFinal(proc->tee_op_handle, data, data_sz,
-					*out_buf, &tmp_sz);
+		rc = cipher_do_final(proc, data, data_sz, *out_buf, &tmp_sz);
 		*out_sz = tmp_sz;
-		if (tee2pkcs_error(res)) {
+		if (rc) {
 			TEE_Free(*out_buf);
 			*out_buf = NULL;
 			return PKCS11_CKR_WRAPPED_KEY_INVALID;
