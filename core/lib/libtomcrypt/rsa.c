@@ -229,7 +229,7 @@ static TEE_Result rsadorep(rsa_key *ltc_key, const uint8_t *src,
 	 * required size of the out buffer without doing a partial decrypt.
 	 * We know the upper bound though.
 	 */
-	blen = _CFG_CORE_LTC_BIGNUM_MAX_BITS / sizeof(uint8_t);
+	blen = _CFG_CORE_LTC_BIGNUM_MAX_BITS / 8;
 	buf = mempool_alloc(mempool_default, blen);
 	if (!buf) {
 		res = TEE_ERROR_OUT_OF_MEMORY;
