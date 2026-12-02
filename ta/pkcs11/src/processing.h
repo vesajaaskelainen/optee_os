@@ -189,6 +189,14 @@ void tee_release_gcm_operation(struct pkcs11_session *session);
 enum pkcs11_rc tee_init_gcm_operation(struct pkcs11_session *session,
 				      void *proc_params, size_t params_size);
 
+enum pkcs11_rc
+tee_init_chacha20_operation(struct active_processing *processing,
+			    void *proc_params, size_t params_size);
+
+enum pkcs11_rc
+tee_init_chacha20_poly1305_operation(struct pkcs11_session *session,
+				     void *proc_params, size_t params_size);
+
 enum pkcs11_rc tee_ae_reinit_gcm_operation(struct pkcs11_session *session);
 
 /* Digest specific functions */
