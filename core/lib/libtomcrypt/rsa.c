@@ -100,28 +100,28 @@ static TEE_Result tee_algo_to_ltc_hashindex(uint32_t algo, int *ltc_hashindex)
 }
 
 TEE_Result crypto_acipher_alloc_rsa_keypair(struct rsa_keypair *s,
-					    size_t key_size_bits __unused)
+					    size_t key_size_bits)
 __weak __alias("sw_crypto_acipher_alloc_rsa_keypair");
 
 TEE_Result sw_crypto_acipher_alloc_rsa_keypair(struct rsa_keypair *s,
-					       size_t key_size_bits __unused)
+					       size_t key_size_bits)
 {
 	memset(s, 0, sizeof(*s));
-	if (!bn_alloc_max(&s->e))
+	if (!bn_alloc(&s->e, key_size_bits))
 		return TEE_ERROR_OUT_OF_MEMORY;
-	if (!bn_alloc_max(&s->d))
+	if (!bn_alloc(&s->d, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->n))
+	if (!bn_alloc(&s->n, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->p))
+	if (!bn_alloc(&s->p, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->q))
+	if (!bn_alloc(&s->q, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->qp))
+	if (!bn_alloc(&s->qp, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->dp))
+	if (!bn_alloc(&s->dp, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->dq))
+	if (!bn_alloc(&s->dq, key_size_bits))
 		goto err;
 
 	return TEE_SUCCESS;
@@ -132,16 +132,16 @@ err:
 
 
 TEE_Result crypto_acipher_alloc_rsa_public_key(struct rsa_public_key *s,
-					       size_t key_size_bits __unused)
+					       size_t key_size_bits)
 __weak __alias("sw_crypto_acipher_alloc_rsa_public_key");
 
 TEE_Result sw_crypto_acipher_alloc_rsa_public_key(struct rsa_public_key *s,
-						  size_t key_size_bits __unused)
+						  size_t key_size_bits)
 {
 	memset(s, 0, sizeof(*s));
-	if (!bn_alloc_max(&s->e))
+	if (!bn_alloc(&s->e, key_size_bits))
 		return TEE_ERROR_OUT_OF_MEMORY;
-	if (!bn_alloc_max(&s->n))
+	if (!bn_alloc(&s->n, key_size_bits))
 		goto err;
 	return TEE_SUCCESS;
 err:

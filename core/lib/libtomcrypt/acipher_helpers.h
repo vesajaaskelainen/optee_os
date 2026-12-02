@@ -13,9 +13,15 @@
 #include <tomcrypt_private.h>
 #include <types_ext.h>
 
-static inline bool bn_alloc_max(struct bignum **s)
+/*
+ * Allocates a bignum for a key component of a key of size_bits. The
+ * bignum grows when a larger value is stored in it, but arithmetic works
+ * on the allocated length, so allocating for the largest key size makes
+ * every operation as slow as with the largest key.
+ */
+static inline bool bn_alloc(struct bignum **s, size_t size_bits)
 {
-	*s = crypto_bignum_allocate(_CFG_CORE_LTC_BIGNUM_MAX_BITS);
+	*s = crypto_bignum_allocate(size_bits);
 
 	return *s;
 }
