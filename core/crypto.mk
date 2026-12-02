@@ -90,8 +90,9 @@ CFG_WITH_SOFTWARE_PRNG ?= y
 # layer).
 # This value is an upper limit for the key size in any cryptographic algorithm
 # implemented by the TEE core.
+# GP TEE Internal Core API v1.4 requires RSA keys up to 8192 bits.
 # Set this to a lower value to reduce the memory footprint.
-CFG_CORE_BIGNUM_MAX_BITS ?= 4096
+CFG_CORE_BIGNUM_MAX_BITS ?= 8192
 
 ifeq ($(CFG_WITH_PAGER),y)
 ifneq ($(CFG_CRYPTO_SHA256),y)
