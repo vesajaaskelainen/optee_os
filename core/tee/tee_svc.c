@@ -64,6 +64,12 @@ static const char api_vers[] = TO_STR(CFG_TEE_API_VERSION);
 static const char descr[] = TO_STR(CFG_TEE_IMPL_DESCR);
 
 /*
+ * The name of this TEE for TEEC_InitializeContext(): the one name libteec
+ * accepts besides NULL
+ */
+static const char tee_name[] = "optee-tz";
+
+/*
  * TA persistent time protection level
  * 100: Persistent time based on an REE-controlled real-time clock
  * and on the TEE Trusted Storage for the storage of origins (default).
@@ -80,6 +86,22 @@ static const bool crypto_ecc_en = 1;
 #else
 static const bool crypto_ecc_en;
 #endif
+
+/*
+ * Curve families of GP TEE Internal Core API v1.2 (Table 6-14 in v1.4):
+ * true when every element of the family is supported.
+ * NIST: P-192 to P-521, as the deprecated gpd.tee.cryptography.ecc.
+ * OCTA: SM2, and all of SM3 and SM4.
+ * IETF (25519 and 448, with Ed448), BSI-R / BSI-T (Brainpool) and SEC
+ * (secp256k1) are not complete.
+ */
+static const bool crypto_nist_en = IS_ENABLED(CFG_CRYPTO_ECC);
+static const bool crypto_octa_en =
+	IS_ENABLED(CFG_CRYPTO_SM2_PKE) && IS_ENABLED(CFG_CRYPTO_SM2_DSA) &&
+	IS_ENABLED(CFG_CRYPTO_SM2_KEP) && IS_ENABLED(CFG_CRYPTO_SM3) &&
+	IS_ENABLED(CFG_CRYPTO_HMAC) && IS_ENABLED(CFG_CRYPTO_SM4) &&
+	IS_ENABLED(CFG_CRYPTO_ECB) && IS_ENABLED(CFG_CRYPTO_CBC) &&
+	IS_ENABLED(CFG_CRYPTO_CTR);
 
 /* GP TEE Internal Core API v1.4: ML-KEM and ML-DSA */
 static const bool crypto_nistpqc_crystals_en =
@@ -321,6 +343,11 @@ const struct tee_props tee_propset_tee[] = {
 		.data = descr, .len = sizeof(descr)
 	},
 	{
+		.name = "gpd.tee.name",
+		.prop_type = USER_TA_PROP_TYPE_STRING,
+		.data = tee_name, .len = sizeof(tee_name)
+	},
+	{
 		.name = "gpd.tee.deviceID",
 		.prop_type = USER_TA_PROP_TYPE_UUID,
 		.get_prop_func = get_prop_tee_dev_id
@@ -341,6 +368,42 @@ const struct tee_props tee_propset_tee[] = {
 		.prop_type = USER_TA_PROP_TYPE_BOOL,
 		.data = &crypto_ecc_en,
 		.len = sizeof(crypto_ecc_en)
+	},
+	{
+		.name = "gpd.tee.cryptography.nist",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_nist_en,
+		.len = sizeof(crypto_nist_en)
+	},
+	{
+		.name = "gpd.tee.cryptography.bsi-r",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_not_supported,
+		.len = sizeof(crypto_not_supported)
+	},
+	{
+		.name = "gpd.tee.cryptography.bsi-t",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_not_supported,
+		.len = sizeof(crypto_not_supported)
+	},
+	{
+		.name = "gpd.tee.cryptography.ietf",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_not_supported,
+		.len = sizeof(crypto_not_supported)
+	},
+	{
+		.name = "gpd.tee.cryptography.octa",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_octa_en,
+		.len = sizeof(crypto_octa_en)
+	},
+	{
+		.name = "gpd.tee.cryptography.sec",
+		.prop_type = USER_TA_PROP_TYPE_BOOL,
+		.data = &crypto_not_supported,
+		.len = sizeof(crypto_not_supported)
 	},
 	{
 		.name = "gpd.tee.cryptography.NISTpqc.crystals",
