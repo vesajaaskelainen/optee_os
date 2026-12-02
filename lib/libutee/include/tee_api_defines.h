@@ -638,9 +638,24 @@
 #define TEE_ECC_CURVE_NIST_P256             0x00000003
 #define TEE_ECC_CURVE_NIST_P384             0x00000004
 #define TEE_ECC_CURVE_NIST_P521             0x00000005
+#define TEE_ECC_CURVE_BSI_P160r1            0x00000101
+#define TEE_ECC_CURVE_BSI_P192r1            0x00000102
+#define TEE_ECC_CURVE_BSI_P224r1            0x00000103
+#define TEE_ECC_CURVE_BSI_P256r1            0x00000104
+#define TEE_ECC_CURVE_BSI_P320r1            0x00000105
+#define TEE_ECC_CURVE_BSI_P384r1            0x00000106
+#define TEE_ECC_CURVE_BSI_P512r1            0x00000107
+#define TEE_ECC_CURVE_BSI_P160t1            0x00000201
+#define TEE_ECC_CURVE_BSI_P192t1            0x00000202
+#define TEE_ECC_CURVE_BSI_P224t1            0x00000203
+#define TEE_ECC_CURVE_BSI_P256t1            0x00000204
+#define TEE_ECC_CURVE_BSI_P320t1            0x00000205
+#define TEE_ECC_CURVE_BSI_P384t1            0x00000206
+#define TEE_ECC_CURVE_BSI_P512t1            0x00000207
 #define TEE_ECC_CURVE_25519                 0x00000300
 #define TEE_ECC_CURVE_448                   0x00000301
 #define TEE_ECC_CURVE_SM2                   0x00000400
+#define TEE_ECC_CURVE_SEC_P256k1            0x00000504
 
 /* Panicked Functions Identification */
 /* TA Interface */
