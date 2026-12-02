@@ -111,6 +111,15 @@ static inline uint32_t __tee_alg_get_main_alg(uint32_t algo)
 		return TEE_MAIN_ALGO_X448;
 	case TEE_ALG_ED448:
 		return TEE_MAIN_ALGO_ED448;
+	case TEE_ALG_AES_CBC_PKCS5:
+		return TEE_MAIN_ALGO_AES;
+	case TEE_ALG_DES_CBC_PKCS5:
+		return TEE_MAIN_ALGO_DES;
+	case TEE_ALG_DES3_CBC_PKCS5:
+		return TEE_MAIN_ALGO_DES3;
+	case TEE_ALG_SM4_ECB_PKCS5:
+	case TEE_ALG_SM4_CBC_PKCS5:
+		return TEE_MAIN_ALGO_SM4;
 	default:
 		break;
 	}
