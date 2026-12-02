@@ -17,6 +17,8 @@ include $(CRYPTO_MAKEFILES)
 CFG_CRYPTO_AES ?= y
 CFG_CRYPTO_DES ?= y
 CFG_CRYPTO_SM4 ?= y
+# ChaCha20 stream cipher (RFC 8439)
+CFG_CRYPTO_CHACHA20 ?= y
 
 # Cipher block modes
 CFG_CRYPTO_ECB ?= y
@@ -29,6 +31,8 @@ CFG_CRYPTO_XTS ?= y
 CFG_CRYPTO_HMAC ?= y
 CFG_CRYPTO_CMAC ?= y
 CFG_CRYPTO_CBC_MAC ?= y
+# Poly1305 one-time authenticator (RFC 8439)
+CFG_CRYPTO_POLY1305 ?= y
 # Instead of calling the AES CBC encryption function for each 16 byte block of
 # input, bundle a maximum of N blocks when possible. A maximum of N*16 bytes of
 # temporary data are allocated on the heap.
@@ -75,6 +79,8 @@ CFG_CRYPTO_ED448 ?= y
 # Authenticated encryption
 CFG_CRYPTO_CCM ?= y
 CFG_CRYPTO_GCM ?= y
+# ChaCha20-Poly1305 AEAD (RFC 8439)
+CFG_CRYPTO_CHACHA20_POLY1305 ?= y
 # Default uses the OP-TEE internal AES-GCM implementation
 CFG_CRYPTO_AES_GCM_FROM_CRYPTOLIB ?= n
 
@@ -195,6 +201,7 @@ $(eval $(call cryp-dep-one, CMAC, AES))
 $(eval $(call cryp-dep-one, CBC_MAC, AES DES))
 $(eval $(call cryp-dep-one, CCM, AES))
 $(eval $(call cryp-dep-one, GCM, AES))
+$(eval $(call cryp-dep-all, CHACHA20_POLY1305, CHACHA20 POLY1305))
 # If no AES cipher mode is left, disable AES
 $(eval $(call cryp-dep-one, AES, ECB CBC CTR CTS XTS))
 # If no DES cipher mode is left, disable DES
@@ -236,6 +243,7 @@ core-ltc-vars += SM2_DSA
 core-ltc-vars += SM2_KEP
 core-ltc-vars += ED25519 X25519
 core-ltc-vars += X448 ED448
+core-ltc-vars += CHACHA20 POLY1305 CHACHA20_POLY1305
 # Assigned selected CFG_CRYPTO_xxx as _CFG_CORE_LTC_xxx
 $(foreach v, $(core-ltc-vars), $(eval _CFG_CORE_LTC_$(v) := $(CFG_CRYPTO_$(v))))
 _CFG_CORE_LTC_MPI := $(CFG_CORE_MBEDTLS_MPI)
@@ -267,6 +275,9 @@ _CFG_CORE_LTC_X25519 := $(CFG_CRYPTO_X25519)
 _CFG_CORE_LTC_ED25519 := $(CFG_CRYPTO_ED25519)
 _CFG_CORE_LTC_X448 := $(CFG_CRYPTO_X448)
 _CFG_CORE_LTC_ED448 := $(CFG_CRYPTO_ED448)
+_CFG_CORE_LTC_CHACHA20 := $(CFG_CRYPTO_CHACHA20)
+_CFG_CORE_LTC_POLY1305 := $(CFG_CRYPTO_POLY1305)
+_CFG_CORE_LTC_CHACHA20_POLY1305 := $(CFG_CRYPTO_CHACHA20_POLY1305)
 _CFG_CORE_LTC_SHA3_224 := $(CFG_CRYPTO_SHA3_224)
 _CFG_CORE_LTC_SHA3_256 := $(CFG_CRYPTO_SHA3_256)
 _CFG_CORE_LTC_SHA3_384 := $(CFG_CRYPTO_SHA3_384)

@@ -60,6 +60,11 @@ out:
 TEE_Result tee_cipher_get_block_size(uint32_t algo, size_t *size)
 {
 	switch (algo) {
+	case TEE_ALG_CHACHA20:
+		/* A stream cipher: any length */
+		*size = 1;
+		break;
+
 	case TEE_ALG_AES_CBC_MAC_NOPAD:
 	case TEE_ALG_AES_CBC_MAC_PKCS5:
 	case TEE_ALG_AES_CMAC:

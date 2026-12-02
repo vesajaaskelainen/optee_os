@@ -163,6 +163,9 @@ TEE_Result crypto_cipher_alloc_ctx(void **ctx, uint32_t algo)
 		case TEE_ALG_SM4_XTS:
 			res = crypto_sm4_xts_alloc_ctx(&c);
 			break;
+		case TEE_ALG_CHACHA20:
+			res = crypto_chacha20_alloc_ctx(&c);
+			break;
 		default:
 			return TEE_ERROR_NOT_IMPLEMENTED;
 		}
@@ -312,6 +315,9 @@ TEE_Result crypto_mac_alloc_ctx(void **ctx, uint32_t algo)
 		case TEE_ALG_AES_CMAC:
 			res = crypto_aes_cmac_alloc_ctx(&c);
 			break;
+		case TEE_ALG_POLY1305:
+			res = crypto_poly1305_alloc_ctx(&c);
+			break;
 		default:
 			return TEE_ERROR_NOT_SUPPORTED;
 		}
@@ -382,6 +388,11 @@ TEE_Result crypto_authenc_alloc_ctx(void **ctx, uint32_t algo)
 #if defined(CFG_CRYPTO_GCM)
 		case TEE_ALG_AES_GCM:
 			res = crypto_aes_gcm_alloc_ctx(&c);
+			break;
+#endif
+#if defined(CFG_CRYPTO_CHACHA20_POLY1305)
+		case TEE_ALG_CHACHA20_POLY1305:
+			res = crypto_chacha20_poly1305_alloc_ctx(&c);
 			break;
 #endif
 		default:
