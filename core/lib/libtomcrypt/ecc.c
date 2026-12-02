@@ -439,7 +439,7 @@ crypto_asym_get_ecc_keypair_ops( uint32_t key_type)
 
 TEE_Result crypto_asym_alloc_ecc_keypair(struct ecc_keypair *s,
 					 uint32_t key_type,
-					 size_t key_size_bits __unused)
+					 size_t key_size_bits)
 {
 	memset(s, 0, sizeof(*s));
 
@@ -473,11 +473,11 @@ TEE_Result crypto_asym_alloc_ecc_keypair(struct ecc_keypair *s,
 		return TEE_ERROR_NOT_IMPLEMENTED;
 	}
 
-	if (!bn_alloc_max(&s->d))
+	if (!bn_alloc(&s->d, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->x))
+	if (!bn_alloc(&s->x, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->y))
+	if (!bn_alloc(&s->y, key_size_bits))
 		goto err;
 
 	return TEE_SUCCESS;
@@ -517,7 +517,7 @@ crypto_asym_get_ecc_public_ops(uint32_t key_type)
 
 TEE_Result crypto_asym_alloc_ecc_public_key(struct ecc_public_key *s,
 					    uint32_t key_type,
-					    size_t key_size_bits __unused)
+					    size_t key_size_bits)
 {
 	memset(s, 0, sizeof(*s));
 
@@ -551,9 +551,9 @@ TEE_Result crypto_asym_alloc_ecc_public_key(struct ecc_public_key *s,
 		return TEE_ERROR_NOT_IMPLEMENTED;
 	}
 
-	if (!bn_alloc_max(&s->x))
+	if (!bn_alloc(&s->x, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->y))
+	if (!bn_alloc(&s->y, key_size_bits))
 		goto err;
 
 	return TEE_SUCCESS;

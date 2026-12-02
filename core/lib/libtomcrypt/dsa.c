@@ -14,19 +14,19 @@
 #include "acipher_helpers.h"
 
 TEE_Result crypto_acipher_alloc_dsa_keypair(struct dsa_keypair *s,
-					    size_t key_size_bits __unused)
+					    size_t key_size_bits)
 {
 	memset(s, 0, sizeof(*s));
-	if (!bn_alloc_max(&s->g))
+	if (!bn_alloc(&s->g, key_size_bits))
 		return TEE_ERROR_OUT_OF_MEMORY;
 
-	if (!bn_alloc_max(&s->p))
+	if (!bn_alloc(&s->p, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->q))
+	if (!bn_alloc(&s->q, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->y))
+	if (!bn_alloc(&s->y, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->x))
+	if (!bn_alloc(&s->x, key_size_bits))
 		goto err;
 	return TEE_SUCCESS;
 err:
@@ -38,17 +38,17 @@ err:
 }
 
 TEE_Result crypto_acipher_alloc_dsa_public_key(struct dsa_public_key *s,
-					       size_t key_size_bits __unused)
+					       size_t key_size_bits)
 {
 	memset(s, 0, sizeof(*s));
-	if (!bn_alloc_max(&s->g))
+	if (!bn_alloc(&s->g, key_size_bits))
 		return TEE_ERROR_OUT_OF_MEMORY;
 
-	if (!bn_alloc_max(&s->p))
+	if (!bn_alloc(&s->p, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->q))
+	if (!bn_alloc(&s->q, key_size_bits))
 		goto err;
-	if (!bn_alloc_max(&s->y))
+	if (!bn_alloc(&s->y, key_size_bits))
 		goto err;
 	return TEE_SUCCESS;
 err:
