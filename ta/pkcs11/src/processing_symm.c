@@ -43,6 +43,7 @@ bool processing_is_tee_symm(enum pkcs11_mechanism_id proc_id)
 	case PKCS11_CKM_SHA256_HMAC_GENERAL:
 	case PKCS11_CKM_SHA384_HMAC_GENERAL:
 	case PKCS11_CKM_SHA512_HMAC_GENERAL:
+	case PKCS11_CKM_POLY1305:
 	/* Ciphering */
 	case PKCS11_CKM_AES_ECB:
 	case PKCS11_CKM_AES_CBC:
@@ -52,6 +53,8 @@ bool processing_is_tee_symm(enum pkcs11_mechanism_id proc_id)
 	case PKCS11_CKM_AES_GCM:
 	case PKCS11_CKM_AES_ECB_ENCRYPT_DATA:
 	case PKCS11_CKM_AES_CBC_ENCRYPT_DATA:
+	case PKCS11_CKM_CHACHA20:
+	case PKCS11_CKM_CHACHA20_POLY1305:
 		return true;
 	default:
 		return false;
@@ -76,6 +79,10 @@ pkcs2tee_algorithm(uint32_t *tee_id, struct pkcs11_attribute_head *proc_params)
 		{ PKCS11_CKM_AES_GCM, TEE_ALG_AES_GCM },
 		{ PKCS11_CKM_AES_CMAC, TEE_ALG_AES_CMAC },
 		{ PKCS11_CKM_AES_CMAC_GENERAL, TEE_ALG_AES_CMAC },
+		/* ChaCha20 and Poly1305 */
+		{ PKCS11_CKM_CHACHA20, TEE_ALG_CHACHA20 },
+		{ PKCS11_CKM_CHACHA20_POLY1305, TEE_ALG_CHACHA20_POLY1305 },
+		{ PKCS11_CKM_POLY1305, TEE_ALG_POLY1305 },
 		/* HMAC flavors */
 		{ PKCS11_CKM_MD5_HMAC, TEE_ALG_HMAC_MD5 },
 		{ PKCS11_CKM_SHA_1_HMAC, TEE_ALG_HMAC_SHA1 },
@@ -110,6 +117,8 @@ static enum pkcs11_rc pkcs2tee_key_type(uint32_t *tee_type,
 		uint32_t tee_id;
 	} pkcs2tee_key_type[] = {
 		{ PKCS11_CKK_AES, TEE_TYPE_AES },
+		{ PKCS11_CKK_CHACHA20, TEE_TYPE_CHACHA20 },
+		{ PKCS11_CKK_POLY1305, TEE_TYPE_POLY1305 },
 		{ PKCS11_CKK_GENERIC_SECRET, TEE_TYPE_GENERIC_SECRET },
 		{ PKCS11_CKK_MD5_HMAC, TEE_TYPE_HMAC_MD5 },
 		{ PKCS11_CKK_SHA_1_HMAC, TEE_TYPE_HMAC_SHA1 },
@@ -252,6 +261,7 @@ allocate_tee_operation(struct pkcs11_session *session,
 		break;
 	case PKCS11_CKM_AES_CMAC:
 	case PKCS11_CKM_AES_CMAC_GENERAL:
+	case PKCS11_CKM_POLY1305:
 		mode = TEE_MODE_MAC;
 		break;
 	default:
@@ -268,10 +278,11 @@ allocate_tee_operation(struct pkcs11_session *session,
 	if (res == TEE_ERROR_NOT_SUPPORTED)
 		return PKCS11_CKR_MECHANISM_INVALID;
 
-	if (res == TEE_SUCCESS || params->id == PKCS11_CKM_AES_GCM) {
+	if (res == TEE_SUCCESS || params->id == PKCS11_CKM_AES_GCM ||
+	    params->id == PKCS11_CKM_CHACHA20_POLY1305) {
 		/*
 		 * Allocate a 2nd operation handler to save the operation state
-		 * on AES GCM one-shot processing that queries the output
+		 * on AE one-shot processing that queries the output
 		 * buffer size. This is needed as we will need to reset and
 		 * re-init the TEE operation once we report the expected output
 		 * buffer size to client that we call again the AE processing
@@ -553,6 +564,7 @@ init_tee_operation(struct pkcs11_session *session,
 
 	switch (proc_params->id) {
 	case PKCS11_CKM_AES_CMAC:
+	case PKCS11_CKM_POLY1305:
 	case PKCS11_CKM_MD5_HMAC:
 	case PKCS11_CKM_SHA_1_HMAC:
 	case PKCS11_CKM_SHA224_HMAC:
@@ -619,6 +631,16 @@ init_tee_operation(struct pkcs11_session *session,
 		rc = tee_init_gcm_operation(session,
 					    proc_params->data,
 					    proc_params->size);
+		break;
+	case PKCS11_CKM_CHACHA20:
+		rc = tee_init_chacha20_operation(session->processing,
+						 proc_params->data,
+						 proc_params->size);
+		break;
+	case PKCS11_CKM_CHACHA20_POLY1305:
+		rc = tee_init_chacha20_poly1305_operation(session,
+							  proc_params->data,
+							  proc_params->size);
 		break;
 	case PKCS11_CKM_AES_ECB_ENCRYPT_DATA:
 	case PKCS11_CKM_AES_CBC_ENCRYPT_DATA:
@@ -722,6 +744,9 @@ static enum pkcs11_rc input_sign_size_is_valid(struct active_processing *proc,
 	case PKCS11_CKM_AES_CMAC:
 		sign_sz = TEE_AES_BLOCK_SIZE;
 		break;
+	case PKCS11_CKM_POLY1305:
+		sign_sz = TEE_POLY1305_TAG_SIZE;
+		break;
 	default:
 		return PKCS11_CKR_GENERAL_ERROR;
 	}
@@ -742,17 +767,56 @@ static enum pkcs11_rc input_sign_size_is_valid(struct active_processing *proc,
  * @params - invocation parameter references
  */
 /*
- * TEE_CipherDoFinal() of a cipher processing. A wrong CKM_AES_CBC_PAD
- * padding would panic the TA, so Panics are masked for the call:
- * libutee then reports an invalid ciphertext as TEE_PANIC_BAD_CIPHERTEXT.
+ * Errors a client can cause that would panic the TA, so Panics are masked
+ * for these calls: a wrong CKM_AES_CBC_PAD padding, which libutee then
+ * reports as TEE_PANIC_BAD_CIPHERTEXT, and CKM_CHACHA20 data past the end
+ * of the keystream the client's initial block counter leaves, reported as
+ * TEE_PANIC_CRYPTO_FAILURE.
  */
+static bool cipher_masks_panics(struct active_processing *proc)
+{
+	return proc->mecha_type == PKCS11_CKM_AES_CBC_PAD ||
+	       proc->mecha_type == PKCS11_CKM_CHACHA20;
+}
+
+static enum pkcs11_rc cipher_panic_error(TEE_Result res)
+{
+	if (res == TEE_PANIC_BAD_CIPHERTEXT)
+		return PKCS11_CKR_ENCRYPTED_DATA_INVALID;
+	if (res == TEE_PANIC_CRYPTO_FAILURE)
+		return PKCS11_CKR_DATA_LEN_RANGE;
+
+	return tee2pkcs_error(res);
+}
+
+/* TEE_CipherUpdate() of a cipher processing */
+static enum pkcs11_rc cipher_update(struct active_processing *proc,
+				    const void *in_buf, size_t in_size,
+				    void *out_buf, size_t *out_size)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	if (!cipher_masks_panics(proc))
+		return tee2pkcs_error(TEE_CipherUpdate(proc->tee_op_handle,
+						       in_buf, in_size,
+						       out_buf, out_size));
+
+	TEE_MaskPanics(true);
+	res = TEE_CipherUpdate(proc->tee_op_handle, in_buf, in_size, out_buf,
+			       out_size);
+	TEE_MaskPanics(false);
+
+	return cipher_panic_error(res);
+}
+
+/* TEE_CipherDoFinal() of a cipher processing */
 static enum pkcs11_rc cipher_do_final(struct active_processing *proc,
 				      const void *in_buf, size_t in_size,
 				      void *out_buf, size_t *out_size)
 {
 	TEE_Result res = TEE_ERROR_GENERIC;
 
-	if (proc->mecha_type != PKCS11_CKM_AES_CBC_PAD)
+	if (!cipher_masks_panics(proc))
 		return tee2pkcs_error(TEE_CipherDoFinal(proc->tee_op_handle,
 							in_buf, in_size,
 							out_buf, out_size));
@@ -762,10 +826,7 @@ static enum pkcs11_rc cipher_do_final(struct active_processing *proc,
 				out_size);
 	TEE_MaskPanics(false);
 
-	if (res == TEE_PANIC_BAD_CIPHERTEXT)
-		return PKCS11_CKR_ENCRYPTED_DATA_INVALID;
-
-	return tee2pkcs_error(res);
+	return cipher_panic_error(res);
 }
 
 enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
@@ -830,6 +891,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 	 */
 	switch (proc->mecha_type) {
 	case PKCS11_CKM_AES_CMAC:
+	case PKCS11_CKM_POLY1305:
 	case PKCS11_CKM_MD5_HMAC:
 	case PKCS11_CKM_SHA_1_HMAC:
 	case PKCS11_CKM_SHA224_HMAC:
@@ -869,6 +931,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 	case PKCS11_CKM_AES_CBC_PAD:
 	case PKCS11_CKM_AES_CTS:
 	case PKCS11_CKM_AES_CTR:
+	case PKCS11_CKM_CHACHA20:
 		if (step == PKCS11_FUNC_STEP_FINAL ||
 		    step == PKCS11_FUNC_STEP_ONESHOT)
 			break;
@@ -881,11 +944,9 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 		switch (function) {
 		case PKCS11_FUNCTION_ENCRYPT:
 		case PKCS11_FUNCTION_DECRYPT:
-			res = TEE_CipherUpdate(proc->tee_op_handle,
-					       in_buf, in_size,
-						out_buf, &out_size);
+			rc = cipher_update(proc, in_buf, in_size, out_buf,
+					   &out_size);
 			output_data = true;
-			rc = tee2pkcs_error(res);
 			break;
 		default:
 			TEE_Panic(function);
@@ -893,6 +954,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 		}
 		break;
 	case PKCS11_CKM_AES_GCM:
+	case PKCS11_CKM_CHACHA20_POLY1305:
 		if (step == PKCS11_FUNC_STEP_FINAL)
 			break;
 
@@ -943,6 +1005,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 	 */
 	switch (proc->mecha_type) {
 	case PKCS11_CKM_AES_CMAC:
+	case PKCS11_CKM_POLY1305:
 	case PKCS11_CKM_MD5_HMAC:
 	case PKCS11_CKM_SHA_1_HMAC:
 	case PKCS11_CKM_SHA224_HMAC:
@@ -1045,6 +1108,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 	case PKCS11_CKM_AES_CBC_PAD:
 	case PKCS11_CKM_AES_CTS:
 	case PKCS11_CKM_AES_CTR:
+	case PKCS11_CKM_CHACHA20:
 		if (step == PKCS11_FUNC_STEP_ONESHOT && !in_buf) {
 			EMSG("No input data");
 			return PKCS11_CKR_ARGUMENTS_BAD;
@@ -1063,6 +1127,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 		}
 		break;
 	case PKCS11_CKM_AES_GCM:
+	case PKCS11_CKM_CHACHA20_POLY1305:
 		switch (function) {
 		case PKCS11_FUNCTION_ENCRYPT:
 			rc = tee_ae_encrypt_final(session, out_buf,
@@ -1235,13 +1300,13 @@ enum pkcs11_rc wrap_data_by_symm_enc(struct pkcs11_session *session,
 
 		return tee2pkcs_error(res);
 	case PKCS11_CKM_AES_CBC_PAD:
-		/* libutee pads, and asks for the padded size if short */
-		res = TEE_CipherDoFinal(proc->tee_op_handle, data, data_sz,
-					out_buf, &tmp_sz);
-		if (res == TEE_SUCCESS || res == TEE_ERROR_SHORT_BUFFER)
+	case PKCS11_CKM_CHACHA20:
+		/* libutee pads CBC_PAD; both ask for the size if short */
+		rc = cipher_do_final(proc, data, data_sz, out_buf, &tmp_sz);
+		if (rc == PKCS11_CKR_OK || rc == PKCS11_CKR_BUFFER_TOO_SMALL)
 			*out_sz = tmp_sz;
 
-		return tee2pkcs_error(res);
+		return rc;
 	case PKCS11_CKM_AES_GCM:
 		required = data_sz + tee_ae_tag_size(session);
 		if (*out_sz < required) {
@@ -1290,6 +1355,7 @@ enum pkcs11_rc unwrap_key_by_symm(struct pkcs11_session *session, void *data,
 	case PKCS11_CKM_AES_ECB:
 	case PKCS11_CKM_AES_CBC:
 	case PKCS11_CKM_AES_CBC_PAD:
+	case PKCS11_CKM_CHACHA20:
 		*out_sz = 0;
 		res = TEE_CipherDoFinal(proc->tee_op_handle, data, data_sz,
 					NULL, &tmp_sz);

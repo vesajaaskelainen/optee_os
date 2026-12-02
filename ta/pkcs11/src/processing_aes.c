@@ -550,6 +550,142 @@ out:
 	return rc;
 }
 
+/*
+ * CKM_CHACHA20: the block counter and nonce come as byte strings with their
+ * lengths in bytes, the counter little endian. The IETF variant (32-bit
+ * counter, 96-bit nonce) maps to the 128-bit IV of TEE_ALG_CHACHA20 (an
+ * OP-TEE extension), the original one (64-bit counter, 64-bit nonce) to the
+ * 64-bit IV when the counter is 0, else to the same 128-bit IV, which stops
+ * where the low 32 bits of the counter would wrap. XChaCha20 is not
+ * supported.
+ */
+enum pkcs11_rc
+tee_init_chacha20_operation(struct active_processing *processing,
+			    void *proc_params, size_t params_size)
+{
+	struct serialargs args = { };
+	enum pkcs11_rc rc = PKCS11_CKR_OK;
+	uint32_t counter_len = 0;
+	uint32_t nonce_len = 0;
+	uint8_t iv[16] = { };
+	void *counter = NULL;
+	void *nonce = NULL;
+	size_t iv_len = 0;
+
+	if (!proc_params)
+		return PKCS11_CKR_ARGUMENTS_BAD;
+
+	serialargs_init(&args, proc_params, params_size);
+
+	rc = serialargs_get(&args, &counter_len, sizeof(uint32_t));
+	if (!rc)
+		rc = serialargs_get_ptr(&args, &counter, counter_len);
+	if (!rc)
+		rc = serialargs_get(&args, &nonce_len, sizeof(uint32_t));
+	if (!rc)
+		rc = serialargs_get_ptr(&args, &nonce, nonce_len);
+	if (rc)
+		return rc;
+
+	if (serialargs_remaining_bytes(&args))
+		return PKCS11_CKR_ARGUMENTS_BAD;
+
+	if (counter_len == 4 && nonce_len == 12) {
+		TEE_MemMove(iv, counter, 4);
+		TEE_MemMove(iv + 4, nonce, 12);
+		iv_len = 16;
+	} else if (counter_len == 8 && nonce_len == 8) {
+		uint8_t zero[8] = { };
+
+		if (!TEE_MemCompare(counter, zero, sizeof(zero))) {
+			TEE_MemMove(iv, nonce, 8);
+			iv_len = 8;
+		} else {
+			TEE_MemMove(iv, counter, 8);
+			TEE_MemMove(iv + 8, nonce, 8);
+			iv_len = 16;
+		}
+	} else {
+		DMSG("Unsupported ChaCha20 counter %"PRIu32", nonce %"PRIu32,
+		     counter_len, nonce_len);
+		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
+	}
+
+	TEE_CipherInit(processing->tee_op_handle, iv, iv_len);
+
+	return PKCS11_CKR_OK;
+}
+
+/*
+ * CKM_CHACHA20_POLY1305 of RFC 8439: a 96-bit nonce (its length in bytes,
+ * libckteec takes it in bits or bytes) and the AAD; the 128-bit tag is
+ * appended to the ciphertext. Shares the AE handling of AES-GCM.
+ */
+enum pkcs11_rc
+tee_init_chacha20_poly1305_operation(struct pkcs11_session *session,
+				     void *proc_params, size_t params_size)
+{
+	struct ae_aes_context *params = NULL;
+	enum pkcs11_rc rc = PKCS11_CKR_OK;
+	struct serialargs args = { };
+	uint32_t nonce_len = 0;
+	uint32_t aad_len = 0;
+	void *nonce = NULL;
+	void *aad = NULL;
+
+	if (!proc_params)
+		return PKCS11_CKR_ARGUMENTS_BAD;
+
+	serialargs_init(&args, proc_params, params_size);
+
+	rc = serialargs_get(&args, &nonce_len, sizeof(uint32_t));
+	if (!rc)
+		rc = serialargs_get_ptr(&args, &nonce, nonce_len);
+	if (!rc)
+		rc = serialargs_get(&args, &aad_len, sizeof(uint32_t));
+	if (!rc)
+		rc = serialargs_get_ptr(&args, &aad, aad_len);
+	if (rc)
+		return rc;
+
+	if (serialargs_remaining_bytes(&args))
+		return PKCS11_CKR_ARGUMENTS_BAD;
+
+	/* GP has the IETF variant only */
+	if (nonce_len != 12) {
+		DMSG("Unsupported ChaCha20-Poly1305 nonce %"PRIu32, nonce_len);
+		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
+	}
+
+	params = TEE_Malloc(sizeof(*params), TEE_MALLOC_FILL_ZERO);
+	if (!params)
+		return PKCS11_CKR_DEVICE_MEMORY;
+
+	params->tag_byte_len = 16;
+	rc = init_ae_aes_context(params);
+	if (rc) {
+		TEE_Free(params);
+		return rc;
+	}
+
+	/* Session processing owns the active processing params */
+	assert(!session->processing->extra_ctx);
+	session->processing->extra_ctx = params;
+
+	TEE_AEInit(session->processing->tee_op_handle, nonce, nonce_len, 128,
+		   0, 0);
+
+	if (aad_len)
+		TEE_AEUpdateAAD(session->processing->tee_op_handle, aad,
+				aad_len);
+
+	/* State to return to on a one-shot output buffer size query */
+	TEE_CopyOperation(session->processing->tee_op_handle2,
+			  session->processing->tee_op_handle);
+
+	return PKCS11_CKR_OK;
+}
+
 size_t tee_ae_tag_size(struct pkcs11_session *session)
 {
 	struct ae_aes_context *ctx = session->processing->extra_ctx;
