@@ -41,6 +41,33 @@ struct __TEE_OperationHandle {
 	uint32_t state;		/* Handle to state in TEE Core */
 };
 
+/*
+ * The cipher modes with PKCS5 padding: libutee adds and removes the
+ * padding, the core runs the mode without padding.
+ */
+static uint32_t cipher_unpadded_alg(uint32_t algorithm)
+{
+	switch (algorithm) {
+	case TEE_ALG_AES_CBC_PKCS5:
+		return TEE_ALG_AES_CBC_NOPAD;
+	case TEE_ALG_DES_CBC_PKCS5:
+		return TEE_ALG_DES_CBC_NOPAD;
+	case TEE_ALG_DES3_CBC_PKCS5:
+		return TEE_ALG_DES3_CBC_NOPAD;
+	case TEE_ALG_SM4_ECB_PKCS5:
+		return TEE_ALG_SM4_ECB_NOPAD;
+	case TEE_ALG_SM4_CBC_PKCS5:
+		return TEE_ALG_SM4_CBC_NOPAD;
+	default:
+		return algorithm;
+	}
+}
+
+static bool cipher_is_padded(uint32_t algorithm)
+{
+	return cipher_unpadded_alg(algorithm) != algorithm;
+}
+
 /* Cryptographic Operations API - Generic Operation Functions */
 
 TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
@@ -152,6 +179,15 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 	case TEE_ALG_AES_XTS:
 	case TEE_ALG_SM4_XTS:
 		buffer_two_blocks = true;
+		fallthrough;
+	case TEE_ALG_AES_CBC_PKCS5:
+	case TEE_ALG_DES_CBC_PKCS5:
+	case TEE_ALG_DES3_CBC_PKCS5:
+	case TEE_ALG_SM4_ECB_PKCS5:
+	case TEE_ALG_SM4_CBC_PKCS5:
+		/* Decryption holds back the last block, it has the padding */
+		if (mode == TEE_MODE_DECRYPT)
+			buffer_two_blocks = true;
 		fallthrough;
 	case TEE_ALG_AES_ECB_NOPAD:
 	case TEE_ALG_AES_CBC_NOPAD:
@@ -394,7 +430,8 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 		}
 	}
 
-	res = _utee_cryp_state_alloc(algorithm, mode, (unsigned long)op->key1,
+	res = _utee_cryp_state_alloc(cipher_unpadded_alg(algorithm), mode,
+				     (unsigned long)op->key1,
 				     (unsigned long)op->key2, &op->state);
 	if (res != TEE_SUCCESS)
 		goto out;
@@ -1159,7 +1196,8 @@ static TEE_Result cipher_init(TEE_OperationHandle operation, const void *IV,
 		if (operation->info.algorithm == TEE_ALG_AES_ECB_NOPAD ||
 		    operation->info.algorithm == TEE_ALG_DES_ECB_NOPAD ||
 		    operation->info.algorithm == TEE_ALG_DES3_ECB_NOPAD ||
-		    operation->info.algorithm == TEE_ALG_SM4_ECB_NOPAD)
+		    operation->info.algorithm == TEE_ALG_SM4_ECB_NOPAD ||
+		    operation->info.algorithm == TEE_ALG_SM4_ECB_PKCS5)
 			return TEE_PANIC_BAD_IV;
 	}
 
@@ -1506,6 +1544,127 @@ static TEE_Result cipher_do_final_discard(TEE_OperationHandle op,
 				   discard_buf, &dlen);
 }
 
+/*
+ * Checks the PKCS5 padding of the last plaintext block: pad bytes of
+ * value pad, 1 <= pad <= block size (RFC 5652 section 6.3; PKCS #5
+ * padding is its 8 byte block case). Does not branch on the plaintext.
+ */
+static bool pkcs5_padding_ok(const uint8_t *blk, size_t bs)
+{
+	uint8_t pad = blk[bs - 1];
+	unsigned int bad = 0;
+	size_t i = 0;
+
+	for (i = 0; i < bs; i++) {
+		/* All ones for the bytes covered by the padding */
+		unsigned int in_pad = -(unsigned int)(bs - i <= pad);
+
+		bad |= in_pad & (blk[i] ^ pad);
+	}
+	bad |= -(unsigned int)(pad == 0 || pad > bs);
+
+	return !bad;
+}
+
+/*
+ * TEE_CipherDoFinal() of a PKCS5 padded mode. Encryption pads to the
+ * next block boundary, adding a whole block when already on one.
+ * Decryption removes the padding; the ciphertext is invalid if its
+ * length is not a non-zero multiple of the block size or the padding
+ * is wrong. As the plaintext length is known only once decrypted,
+ * decryption asks for the largest possible, the ciphertext length
+ * minus one, so that TEE_ERROR_SHORT_BUFFER leaves the operation
+ * unchanged.
+ *
+ * With dlen NULL the output is discarded.
+ */
+static TEE_Result cipher_do_final_padded(TEE_OperationHandle op,
+					 const void *src, size_t slen,
+					 void *dst, size_t *dlen)
+{
+	uint8_t last[2 * MAX_BLOCK_SIZE] = { };
+	uint8_t out[2 * MAX_BLOCK_SIZE] = { };
+	TEE_Result res = TEE_SUCCESS;
+	size_t bs = op->block_size;
+	size_t total = 0;
+	size_t req = 0;
+	size_t pad = 0;
+	size_t acc = 0;
+	size_t n = 0;
+	uint64_t l = 0;
+
+	assert(bs <= MAX_BLOCK_SIZE);
+
+	if (ADD_OVERFLOW(op->buffer_offs, slen, &total))
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	if (op->info.mode == TEE_MODE_ENCRYPT) {
+		if (ADD_OVERFLOW(ROUNDDOWN(total, bs), bs, &req))
+			return TEE_ERROR_BAD_PARAMETERS;
+	} else {
+		if (!total || total % bs)
+			return TEE_PANIC_BAD_CIPHERTEXT;
+		req = total - 1;
+	}
+
+	if (dlen && *dlen < req) {
+		*dlen = req;
+		return TEE_ERROR_SHORT_BUFFER;
+	}
+
+	if (slen && dlen) {
+		l = *dlen;
+		res = tee_buffer_update(op, _utee_cipher_update, src, slen,
+					dst, &l);
+		acc = l;
+	} else if (slen) {
+		res = buffer_update_discard(op, _utee_cipher_update, src,
+					    slen);
+	}
+	if (res)
+		return res;
+
+	/*
+	 * Left in the buffer: at most one block when encrypting, one or
+	 * two whole blocks when decrypting (buffer_two_blocks).
+	 */
+	n = op->buffer_offs;
+	assert(n <= sizeof(last));
+	memcpy(last, op->buffer, n);
+	if (op->info.mode == TEE_MODE_ENCRYPT) {
+		assert(n <= bs);
+		pad = bs - n % bs;
+		memset(last + n, pad, pad);
+		n += pad;
+	}
+
+	l = sizeof(out);
+	res = _utee_cipher_final(op->state, last, n, out, &l);
+	if (res)
+		goto out;
+	if (l != n) {
+		res = TEE_ERROR_GENERIC;
+		goto out;
+	}
+
+	if (op->info.mode == TEE_MODE_DECRYPT) {
+		if (!pkcs5_padding_ok(out + n - bs, bs)) {
+			res = TEE_PANIC_BAD_CIPHERTEXT;
+			goto out;
+		}
+		n -= out[n - 1];
+	}
+
+	if (dlen) {
+		memcpy((uint8_t *)dst + acc, out, n);
+		*dlen = acc + n;
+	}
+out:
+	memzero_explicit(last, sizeof(last));
+	memzero_explicit(out, sizeof(out));
+	return res;
+}
+
 TEE_Result TEE_CipherDoFinal(TEE_OperationHandle operation,
 			     const void *srcData, size_t srcLen,
 			     void *destData, size_t *destLen)
@@ -1536,6 +1695,19 @@ TEE_Result TEE_CipherDoFinal(TEE_OperationHandle operation,
 
 	if (operation->operationState != TEE_OPERATION_STATE_ACTIVE) {
 		res = TEE_ERROR_BAD_PARAMETERS;
+		goto out;
+	}
+
+	if (cipher_is_padded(operation->info.algorithm)) {
+		res = cipher_do_final_padded(operation, srcData, srcLen,
+					     destData, destLen);
+		/*
+		 * An invalid ciphertext ends the operation. With Panics
+		 * masked it is reported as TEE_PANIC_BAD_CIPHERTEXT.
+		 */
+		if (res == TEE_SUCCESS ||
+		    (res == TEE_PANIC_BAD_CIPHERTEXT && __utee_panics_masked))
+			goto finish;
 		goto out;
 	}
 
@@ -1617,9 +1789,12 @@ TEE_Result TEE_CipherDoFinal(TEE_OperationHandle operation,
 		*destLen = acc_dlen;
 	}
 
+finish:
 	operation->info.handleState &= ~TEE_HANDLE_FLAG_INITIALIZED;
 
 	operation->operationState = TEE_OPERATION_STATE_INITIAL;
+
+	return res;
 
 out:
 	if (res != TEE_SUCCESS &&
@@ -2940,7 +3115,8 @@ TEE_Result TEE_IsAlgorithmSupported(uint32_t alg, uint32_t element)
 				goto check_element_none;
 		}
 		if (IS_ENABLED(CFG_CRYPTO_CBC)) {
-			if (alg == TEE_ALG_AES_CBC_NOPAD)
+			if (alg == TEE_ALG_AES_CBC_NOPAD ||
+			    alg == TEE_ALG_AES_CBC_PKCS5)
 				goto check_element_none;
 		}
 		if (IS_ENABLED(CFG_CRYPTO_CTR)) {
@@ -2981,7 +3157,9 @@ TEE_Result TEE_IsAlgorithmSupported(uint32_t alg, uint32_t element)
 		}
 		if (IS_ENABLED(CFG_CRYPTO_CBC)) {
 			if (alg == TEE_ALG_DES_CBC_NOPAD ||
-			    alg == TEE_ALG_DES3_CBC_NOPAD)
+			    alg == TEE_ALG_DES_CBC_PKCS5 ||
+			    alg == TEE_ALG_DES3_CBC_NOPAD ||
+			    alg == TEE_ALG_DES3_CBC_PKCS5)
 				goto check_element_none;
 		}
 		if (IS_ENABLED(CFG_CRYPTO_CBC_MAC)) {
@@ -3088,11 +3266,13 @@ TEE_Result TEE_IsAlgorithmSupported(uint32_t alg, uint32_t element)
 	}
 	if (IS_ENABLED(CFG_CRYPTO_SM4)) {
 		if (IS_ENABLED(CFG_CRYPTO_ECB)) {
-			if (alg == TEE_ALG_SM4_ECB_NOPAD)
+			if (alg == TEE_ALG_SM4_ECB_NOPAD ||
+			    alg == TEE_ALG_SM4_ECB_PKCS5)
 				goto check_element_none;
 		}
 		if (IS_ENABLED(CFG_CRYPTO_CBC)) {
-			if (alg == TEE_ALG_SM4_CBC_NOPAD)
+			if (alg == TEE_ALG_SM4_CBC_NOPAD ||
+			    alg == TEE_ALG_SM4_CBC_PKCS5)
 				goto check_element_none;
 		}
 		if (IS_ENABLED(CFG_CRYPTO_CTR)) {
