@@ -214,6 +214,12 @@ CRYPTO_ALLOC_CTX_NOT_IMPLEMENTED(des3_cbc_mac_nopad, mac)
 CRYPTO_ALLOC_CTX_NOT_IMPLEMENTED(des3_cbc_mac_pkcs5, mac)
 #endif
 
+#if defined(CFG_CRYPTO_POLY1305)
+TEE_Result crypto_poly1305_alloc_ctx(struct crypto_mac_ctx **ctx);
+#else
+CRYPTO_ALLOC_CTX_NOT_IMPLEMENTED(poly1305, mac)
+#endif
+
 #if defined(CFG_CRYPTO_CMAC)
 TEE_Result crypto_aes_cmac_alloc_ctx(struct crypto_mac_ctx **ctx);
 TEE_Result crypto_des3_cmac_alloc_ctx(struct crypto_mac_ctx **ctx);
@@ -261,6 +267,12 @@ CRYPTO_ALLOC_CTX_NOT_IMPLEMENTED(aes_cbc, cipher)
 TEE_Result crypto_aes_ctr_alloc_ctx(struct crypto_cipher_ctx **ctx);
 #else
 CRYPTO_ALLOC_CTX_NOT_IMPLEMENTED(aes_ctr, cipher)
+#endif
+
+#if defined(CFG_CRYPTO_CHACHA20)
+TEE_Result crypto_chacha20_alloc_ctx(struct crypto_cipher_ctx **ctx);
+#else
+CRYPTO_ALLOC_CTX_NOT_IMPLEMENTED(chacha20, cipher)
 #endif
 
 #if defined(CFG_CRYPTO_AES) && defined(CFG_CRYPTO_CTS)
@@ -352,6 +364,7 @@ struct crypto_authenc_ops {
 
 TEE_Result crypto_aes_ccm_alloc_ctx(struct crypto_authenc_ctx **ctx);
 TEE_Result crypto_aes_gcm_alloc_ctx(struct crypto_authenc_ctx **ctx);
+TEE_Result crypto_chacha20_poly1305_alloc_ctx(struct crypto_authenc_ctx **ctx);
 
 #ifdef CFG_CRYPTO_DRV_HASH
 TEE_Result drvcrypt_hash_alloc_ctx(struct crypto_hash_ctx **ctx, uint32_t algo);

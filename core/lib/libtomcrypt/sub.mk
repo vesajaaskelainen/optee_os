@@ -73,6 +73,28 @@ srcs-$(_CFG_CORE_LTC_CCM) += src/encauth/ccm/ccm_process.c
 srcs-$(_CFG_CORE_LTC_CCM) += src/encauth/ccm/ccm_done.c
 srcs-$(_CFG_CORE_LTC_CCM) += src/encauth/ccm/ccm_reset.c
 
+cppflags-lib-$(_CFG_CORE_LTC_CHACHA20) += -DLTC_CHACHA
+srcs-$(_CFG_CORE_LTC_CHACHA20) += chacha20.c
+srcs-$(_CFG_CORE_LTC_CHACHA20) += src/stream/chacha/chacha_crypt.c
+srcs-$(_CFG_CORE_LTC_CHACHA20) += src/stream/chacha/chacha_done.c
+srcs-$(_CFG_CORE_LTC_CHACHA20) += src/stream/chacha/chacha_ivctr32.c
+srcs-$(_CFG_CORE_LTC_CHACHA20) += src/stream/chacha/chacha_ivctr64.c
+srcs-$(_CFG_CORE_LTC_CHACHA20) += src/stream/chacha/chacha_keystream.c
+srcs-$(_CFG_CORE_LTC_CHACHA20) += src/stream/chacha/chacha_setup.c
+
+cppflags-lib-$(_CFG_CORE_LTC_POLY1305) += -DLTC_POLY1305
+srcs-$(_CFG_CORE_LTC_POLY1305) += poly1305.c
+srcs-$(_CFG_CORE_LTC_POLY1305) += src/mac/poly1305/poly1305.c
+
+cppflags-lib-$(_CFG_CORE_LTC_CHACHA20_POLY1305) += -DLTC_CHACHA20POLY1305_MODE
+srcs-$(_CFG_CORE_LTC_CHACHA20_POLY1305) += chacha20_poly1305.c
+srcs-$(_CFG_CORE_LTC_CHACHA20_POLY1305) += src/encauth/chachapoly/chacha20poly1305_add_aad.c
+srcs-$(_CFG_CORE_LTC_CHACHA20_POLY1305) += src/encauth/chachapoly/chacha20poly1305_decrypt.c
+srcs-$(_CFG_CORE_LTC_CHACHA20_POLY1305) += src/encauth/chachapoly/chacha20poly1305_done.c
+srcs-$(_CFG_CORE_LTC_CHACHA20_POLY1305) += src/encauth/chachapoly/chacha20poly1305_encrypt.c
+srcs-$(_CFG_CORE_LTC_CHACHA20_POLY1305) += src/encauth/chachapoly/chacha20poly1305_init.c
+srcs-$(_CFG_CORE_LTC_CHACHA20_POLY1305) += src/encauth/chachapoly/chacha20poly1305_setiv.c
+
 cppflags-lib-$(_CFG_CORE_LTC_GCM) += -DLTC_GCM_MODE
 srcs-$(_CFG_CORE_LTC_GCM) += gcm.c
 srcs-$(_CFG_CORE_LTC_GCM) += src/encauth/gcm/gcm_add_aad.c

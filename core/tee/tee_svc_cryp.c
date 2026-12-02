@@ -573,6 +573,14 @@ static const struct tee_cryp_obj_type_props tee_cryp_obj_props[] = {
 	PROP(TEE_TYPE_SM4, 128, 128, 128,
 		128 / 8 + sizeof(struct tee_cryp_obj_secret),
 		tee_cryp_obj_secret_value_attrs),
+	/* RFC 8439 uses 256 bits, ChaCha also defines 128-bit keys */
+	PROP(TEE_TYPE_CHACHA20, 128, 128, 256,
+		256 / 8 + sizeof(struct tee_cryp_obj_secret),
+		tee_cryp_obj_secret_value_attrs),
+	/* The one-time key r || s of RFC 8439, not 128 bits as in GP v1.4 */
+	PROP(TEE_TYPE_POLY1305, 8, 256, 256,
+		256 / 8 + sizeof(struct tee_cryp_obj_secret),
+		tee_cryp_obj_secret_value_attrs),
 	PROP(TEE_TYPE_HMAC_MD5, 8, 64, 512,
 		512 / 8 + sizeof(struct tee_cryp_obj_secret),
 		tee_cryp_obj_secret_value_attrs),
@@ -2772,6 +2780,8 @@ TEE_Result syscall_obj_generate_key(unsigned long obj, unsigned long key_size,
 	case TEE_TYPE_DES:
 	case TEE_TYPE_DES3:
 	case TEE_TYPE_SM4:
+	case TEE_TYPE_CHACHA20:
+	case TEE_TYPE_POLY1305:
 	case TEE_TYPE_HMAC_MD5:
 	case TEE_TYPE_HMAC_SHA1:
 	case TEE_TYPE_HMAC_SHA224:
@@ -2983,6 +2993,12 @@ static TEE_Result tee_svc_cryp_check_key_type(const struct tee_obj *o,
 		break;
 	case TEE_MAIN_ALGO_SM4:
 		req_key_type = TEE_TYPE_SM4;
+		break;
+	case TEE_MAIN_ALGO_CHACHA20:
+		req_key_type = TEE_TYPE_CHACHA20;
+		break;
+	case TEE_MAIN_ALGO_POLY1305:
+		req_key_type = TEE_TYPE_POLY1305;
 		break;
 	case TEE_MAIN_ALGO_RSA:
 		if (mode == TEE_MODE_ENCRYPT || mode == TEE_MODE_VERIFY)

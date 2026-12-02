@@ -31,6 +31,8 @@
 #define TEE_MAIN_ALGO_DES2       0x12
 #define TEE_MAIN_ALGO_DES3       0x13
 #define TEE_MAIN_ALGO_SM4        0x14 /* Not in v1.2, extrapolated */
+#define TEE_MAIN_ALGO_CHACHA20   0x15 /* From TEE_TYPE_CHACHA20 */
+#define TEE_MAIN_ALGO_POLY1305   0x20 /* From TEE_TYPE_POLY1305 */
 #define TEE_MAIN_ALGO_RSA        0x30
 #define TEE_MAIN_ALGO_DSA        0x31
 #define TEE_MAIN_ALGO_DH         0x32
@@ -74,6 +76,9 @@ static inline uint32_t __tee_alg_get_class(uint32_t algo)
 		return TEE_OPERATION_MAC;
 	if (algo == TEE_ALG_SM4_XTS)
 		return TEE_OPERATION_CIPHER;
+	/* GP v1.4 assigns ChaCha20-Poly1305 an ID in the cipher class */
+	if (algo == TEE_ALG_CHACHA20_POLY1305)
+		return TEE_OPERATION_AE;
 	if (algo == TEE_ALG_RSASSA_PKCS1_PSS_MGF1_MD5)
 		return TEE_OPERATION_ASYMMETRIC_SIGNATURE;
 	if (algo == TEE_ALG_RSAES_PKCS1_OAEP_MGF1_MD5)
@@ -120,6 +125,11 @@ static inline uint32_t __tee_alg_get_main_alg(uint32_t algo)
 	case TEE_ALG_SM4_ECB_PKCS5:
 	case TEE_ALG_SM4_CBC_PKCS5:
 		return TEE_MAIN_ALGO_SM4;
+	case TEE_ALG_CHACHA20:
+	case TEE_ALG_CHACHA20_POLY1305:
+		return TEE_MAIN_ALGO_CHACHA20;
+	case TEE_ALG_POLY1305:
+		return TEE_MAIN_ALGO_POLY1305;
 	default:
 		break;
 	}
@@ -232,6 +242,12 @@ static inline uint32_t __tee_alg_hash_algo(uint32_t main_hash)
 #define TEE_DES_BLOCK_SIZE  8UL
 #define TEE_SM4_BLOCK_SIZE  16UL
 
+/* RFC 8439 sizes */
+#define TEE_CHACHA20_POLY1305_KEY_SIZE	32UL
+#define TEE_CHACHA20_POLY1305_NONCE_SIZE	12UL
+#define TEE_POLY1305_KEY_SIZE	32UL
+#define TEE_POLY1305_TAG_SIZE	16UL
+
 #define TEE_AES_MAX_KEY_SIZE    32UL
 
 	/* SHA-512 */
@@ -304,6 +320,8 @@ static inline size_t __tee_alg_get_digest_size(uint32_t algo)
 	case TEE_ALG_DES3_CBC_MAC_PKCS5:
 	case TEE_ALG_DES3_CMAC:
 		return TEE_DES_BLOCK_SIZE;
+	case TEE_ALG_POLY1305:
+		return TEE_POLY1305_TAG_SIZE;
 	default:
 		return 0;
 	}
