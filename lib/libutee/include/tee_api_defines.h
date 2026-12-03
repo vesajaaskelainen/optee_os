@@ -10,18 +10,18 @@
 #define TEE_API_DEFINES_H
 
 #define TEE_CORE_API_MAJOR_VERSION		1U
-#define TEE_CORE_API_MINOR_VERSION		3U
-#define TEE_CORE_API_MAINTENANCE_VERSION	1U
+#define TEE_CORE_API_MINOR_VERSION		4U
+#define TEE_CORE_API_MAINTENANCE_VERSION	0U
 #define TEE_CORE_API_VERSION \
 			((TEE_CORE_API_MAJOR_VERSION << 24) | \
 			 (TEE_CORE_API_MINOR_VERSION << 16) | \
 			 (TEE_CORE_API_MAINTENANCE_VERSION << 8))
-#define TEE_CORE_API_1_3_1
+#define TEE_CORE_API_1_4
 
 /*
- * Below follows the GP defined way of letting a TA define that it wants an
- * API compatible with version 1.1 or the latest. An alternative approach
- * is to set __OPTEE_CORE_API_COMPAT_1_1, but that's an OP-TEE extension.
+ * Below follows the GP defined way of letting a TA define the version of
+ * the API it requires. An alternative approach for version 1.1 is to set
+ * __OPTEE_CORE_API_COMPAT_1_1, but that's an OP-TEE extension.
  *
  * The GP specs (>= 1.2) requires that only APIs defined in the indicated
  * version SHALL be made available when using this mechanism. However, that
@@ -43,15 +43,35 @@
 	TEE_CORE_API_REQUIRED_MAJOR_VERSION != 0
 #error "Required major version not supported"
 #endif
-#ifdef TEE_CORE_API_REQUIRED_MINOR_VERSION
-#if TEE_CORE_API_REQUIRED_MINOR_VERSION == 1
-#define __OPTEE_CORE_API_COMPAT_1_1 1
+#ifdef TEE_CORE_API_REQUIRED_MAINTENANCE_VERSION
+#define __OPTEE_REQ_MAINTENANCE	TEE_CORE_API_REQUIRED_MAINTENANCE_VERSION
 #else
-#error "Required minor version not supported"
+#define __OPTEE_REQ_MAINTENANCE	0
 #endif
-#if defined(TEE_CORE_API_REQUIRED_MAINTENANCE_VERSION) && \
-	TEE_CORE_API_REQUIRED_MAINTENANCE_VERSION != 0
-#error "Required maintenance version not supported"
+/*
+ * v1.1 has a compatibility mode of its own. v1.2 to v1.4 are served by
+ * the current API, as TAs written for them have been since OP-TEE moved
+ * past v1.1; v1.4 changed no type or function signature of v1.3.1 other
+ * than by adding const. The one value v1.4 changed is that of
+ * TEE_ATTR_RSA_OAEP_MGF_HASH, which keeps its v1.3.1 value for TAs
+ * requiring v1.3.1 (the core accepts both).
+ */
+#ifdef TEE_CORE_API_REQUIRED_MINOR_VERSION
+#if TEE_CORE_API_REQUIRED_MINOR_VERSION == 1 && \
+	__OPTEE_REQ_MAINTENANCE == 0
+#define __OPTEE_CORE_API_COMPAT_1_1 1
+#elif TEE_CORE_API_REQUIRED_MINOR_VERSION == 3 && \
+	__OPTEE_REQ_MAINTENANCE == 1
+#define __OPTEE_CORE_API_COMPAT_1_3_1 1
+#elif (TEE_CORE_API_REQUIRED_MINOR_VERSION == 2 && \
+	__OPTEE_REQ_MAINTENANCE <= 1) || \
+	(TEE_CORE_API_REQUIRED_MINOR_VERSION == 3 && \
+	 __OPTEE_REQ_MAINTENANCE == 0) || \
+	(TEE_CORE_API_REQUIRED_MINOR_VERSION == 4 && \
+	 __OPTEE_REQ_MAINTENANCE == 0)
+/* The current API */
+#else
+#error "Required version not supported"
 #endif
 #endif
 #endif
@@ -570,8 +590,12 @@
  * attribute holding the algorithm as a uint32_t; that value, deprecated
  * in v1.4, is still accepted as __OPTEE_ATTR_RSA_OAEP_MGF_HASH.
  */
-#define TEE_ATTR_RSA_OAEP_MGF_HASH          0xF0000931
 #define __OPTEE_ATTR_RSA_OAEP_MGF_HASH      0xD0000931
+#ifdef __OPTEE_CORE_API_COMPAT_1_3_1
+#define TEE_ATTR_RSA_OAEP_MGF_HASH          __OPTEE_ATTR_RSA_OAEP_MGF_HASH
+#else
+#define TEE_ATTR_RSA_OAEP_MGF_HASH          0xF0000931
+#endif
 #define TEE_ATTR_RSA_PSS_SALT_LENGTH        0xF0000A30
 #define TEE_ATTR_ECC_PUBLIC_VALUE_X         0xD0000141
 #define TEE_ATTR_ECC_PUBLIC_VALUE_Y         0xD0000241
