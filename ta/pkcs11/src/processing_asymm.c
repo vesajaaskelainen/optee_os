@@ -773,6 +773,9 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 			TEE_DigestUpdate(proc->tee_op_handle2, in_buf, in_size);
 			rc = PKCS11_CKR_OK;
 			break;
+		case PKCS11_CKM_ML_DSA:
+			rc = mldsa_mu_update(proc, in_buf, in_size);
+			break;
 		default:
 			/*
 			 * Other mechanism do not expect multi stage
@@ -877,6 +880,41 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 		if (rc != PKCS11_CKR_OK)
 			goto out;
 
+		break;
+	case PKCS11_CKM_ML_DSA:
+		if (step != PKCS11_FUNC_STEP_FINAL)
+			break;
+
+		mldsa_ctx = proc->extra_ctx;
+
+		/* Answer a size query before mu is squeezed out */
+		if (function == PKCS11_FUNCTION_SIGN &&
+		    out_size < mldsa_ctx->sig_len) {
+			out_size = mldsa_ctx->sig_len;
+			output_data = true;
+			rc = PKCS11_CKR_BUFFER_TOO_SMALL;
+			goto out;
+		}
+
+		hash_size = MLDSA_MU_LEN;
+		hash_buf = TEE_Malloc(hash_size, 0);
+		if (!hash_buf) {
+			rc = PKCS11_CKR_DEVICE_MEMORY;
+			goto out;
+		}
+
+		rc = mldsa_mu_final(proc, hash_buf);
+		if (rc)
+			goto out;
+
+		/* Sign or verify mu instead of the message */
+		in_buf = hash_buf;
+		in_size = hash_size;
+		TEE_Free(tee_attrs);
+		tee_attrs = NULL;
+		rc = mldsa_mu_tee_attrs(proc, &tee_attrs, &tee_attrs_count);
+		if (rc)
+			goto out;
 		break;
 	default:
 		break;
