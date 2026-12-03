@@ -59,8 +59,17 @@ TEE_Result syscall_not_supported(void)
 }
 
 /* Configuration properties */
-/* API implementation version */
-static const char api_vers[] = TO_STR(CFG_TEE_API_VERSION);
+
+/*
+ * gpd.tee.apiversion (deprecated since v1.1.2): "Major.Minor" of the
+ * implemented specification, as gpd.tee.internalCore.version
+ */
+static_assert(TEE_CORE_API_MAJOR_VERSION < 10 &&
+	      TEE_CORE_API_MINOR_VERSION < 10);
+static const char api_vers[] = {
+	'0' + TEE_CORE_API_MAJOR_VERSION, '.',
+	'0' + TEE_CORE_API_MINOR_VERSION, '\0'
+};
 
 /* Implementation description (implementation-dependent) */
 static const char descr[] = TO_STR(CFG_TEE_IMPL_DESCR);
