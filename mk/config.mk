@@ -123,9 +123,6 @@ CFG_MSG_LONG_PREFIX_MASK ?= 0x1a
 # Number of threads
 CFG_NUM_THREADS ?= 2
 
-# API implementation version
-CFG_TEE_API_VERSION ?= GPD-1.1-dev
-
 # Implementation description (implementation-dependent)
 CFG_TEE_IMPL_DESCR ?= OPTEE
 
