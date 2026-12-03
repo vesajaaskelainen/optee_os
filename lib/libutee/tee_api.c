@@ -2,6 +2,7 @@
 /*
  * Copyright (c) 2014, STMicroelectronics International N.V.
  */
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string_ext.h>
@@ -11,6 +12,9 @@
 #include <user_ta_header.h>
 #include <utee_syscalls.h>
 #include "tee_api_private.h"
+
+/* Room for gpd.tee.name */
+#define TEE_REMOTE_NAME_MAX	32
 
 /*
  * return a known non-NULL invalid pointer when the
@@ -362,6 +366,89 @@ out:
 
 	*session = (TEE_TASessionHandle)(uintptr_t)s;
 	return res;
+}
+
+/* RFC 3629: no overlong forms, no surrogates, nothing above U+10FFFF */
+static bool is_valid_utf8(const char *str)
+{
+	const uint8_t *p = (const uint8_t *)str;
+	uint32_t cp = 0;
+	size_t n = 0;
+	size_t i = 0;
+
+	while (*p) {
+		if (*p < 0x80) {
+			p++;
+			continue;
+		}
+		if (*p >= 0xc2 && *p <= 0xdf) {
+			n = 1;
+			cp = *p & 0x1f;
+		} else if (*p >= 0xe0 && *p <= 0xef) {
+			n = 2;
+			cp = *p & 0x0f;
+		} else if (*p >= 0xf0 && *p <= 0xf4) {
+			n = 3;
+			cp = *p & 0x07;
+		} else {
+			return false;
+		}
+		for (i = 1; i <= n; i++) {
+			if ((p[i] & 0xc0) != 0x80)
+				return false;
+			cp = (cp << 6) | (p[i] & 0x3f);
+		}
+		if ((n == 2 && cp < 0x800) || (n == 3 && cp < 0x10000) ||
+		    (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff)
+			return false;
+		p += n + 1;
+	}
+
+	return true;
+}
+
+/*
+ * OP-TEE has no transport to another TEE: a session can be opened only in
+ * this TEE, named NULL or as its gpd.tee.name.
+ */
+TEE_Result TEE_OpenRemoteTASession(const char *remoteTEE,
+				   const TEE_UUID *destination,
+				   uint32_t cancellationRequestTimeout,
+				   uint32_t paramTypes,
+				   TEE_Param params[TEE_NUM_PARAMS],
+				   TEE_TASessionHandle *session,
+				   uint32_t *returnOrigin)
+{
+	TEE_Result res = TEE_ERROR_ITEM_NOT_FOUND;
+	char name[TEE_REMOTE_NAME_MAX] = { };
+	size_t name_len = sizeof(name);
+
+	if (!remoteTEE)
+		goto local;
+
+	__utee_check_instring_annotation(remoteTEE);
+	__utee_check_out_annotation(session, sizeof(*session));
+
+	if (!is_valid_utf8(remoteTEE)) {
+		res = TEE_ERROR_BAD_FORMAT;
+		goto out;
+	}
+
+	if (TEE_GetPropertyAsString(TEE_PROPSET_TEE_IMPLEMENTATION,
+				    "gpd.tee.name", name, &name_len))
+		TEE_Panic(0);
+	if (!strcmp(remoteTEE, name))
+		goto local;
+
+out:
+	*session = TEE_HANDLE_NULL;
+	if (returnOrigin)
+		*returnOrigin = TEE_ORIGIN_TEE;
+	return res;
+
+local:
+	return TEE_OpenTASession(destination, cancellationRequestTimeout,
+				 paramTypes, params, session, returnOrigin);
 }
 
 TEE_Result __GP11_TEE_OpenTASession(const TEE_UUID *destination,
