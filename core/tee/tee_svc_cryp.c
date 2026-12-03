@@ -4325,6 +4325,16 @@ ecdh_out:
 			goto out;
 		}
 
+		/*
+		 * TEE_ALG_HKDF derives any simple symmetric key type (GP
+		 * v1.4 Table 6-10): a size that type takes
+		 */
+		if (so->info.objectType != TEE_TYPE_GENERIC_SECRET &&
+		    check_key_size(type_props, okm_len * 8)) {
+			res = TEE_ERROR_BAD_PARAMETERS;
+			goto out;
+		}
+
 		res = tee_cryp_hkdf(hash_id, ikm, ik->key_size, salt, salt_len,
 				    info, info_len, (uint8_t *)(sk + 1),
 				    okm_len);

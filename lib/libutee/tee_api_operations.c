@@ -295,6 +295,7 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 	case __OPTEE_ALG_ECDH_P256:
 	case __OPTEE_ALG_ECDH_P384:
 	case __OPTEE_ALG_ECDH_P521:
+	case TEE_ALG_HKDF:
 	case TEE_ALG_HKDF_MD5_DERIVE_KEY:
 	case TEE_ALG_HKDF_SHA1_DERIVE_KEY:
 	case TEE_ALG_HKDF_SHA224_DERIVE_KEY:
@@ -2976,6 +2977,40 @@ TEE_Result __GP11_TEE_AsymmetricVerifyDigest(TEE_OperationHandle operation,
 
 /* Cryptographic Operations API - Key Derivation Functions */
 
+/*
+ * The object type a derivation outputs, v1.4 Table 6-10: a generic secret,
+ * or for TEE_ALG_HKDF any of the "Simple Symmetric Key Types" (Table 5-10)
+ */
+static bool derived_key_type_ok(uint32_t algo, uint32_t obj_type)
+{
+	if (obj_type == TEE_TYPE_GENERIC_SECRET)
+		return true;
+	if (algo != TEE_ALG_HKDF)
+		return false;
+
+	switch (obj_type) {
+	case TEE_TYPE_AES:
+	case TEE_TYPE_CHACHA20:
+	case TEE_TYPE_DES:
+	case TEE_TYPE_DES3:
+	case TEE_TYPE_POLY1305:
+	case TEE_TYPE_SM4:
+	case TEE_TYPE_HMAC_MD5:
+	case TEE_TYPE_HMAC_SHA1:
+	case TEE_TYPE_HMAC_SHA224:
+	case TEE_TYPE_HMAC_SHA256:
+	case TEE_TYPE_HMAC_SHA384:
+	case TEE_TYPE_HMAC_SHA512:
+	case TEE_TYPE_HMAC_SHA3_224:
+	case TEE_TYPE_HMAC_SHA3_256:
+	case TEE_TYPE_HMAC_SHA3_384:
+	case TEE_TYPE_HMAC_SHA3_512:
+		return true;
+	default:
+		return false;
+	}
+}
+
 static TEE_Result derive_key(TEE_OperationHandle operation,
 			     const TEE_Attribute *params, uint32_t paramCount,
 			     TEE_ObjectHandle derivedKey)
@@ -3008,7 +3043,8 @@ static TEE_Result derive_key(TEE_OperationHandle operation,
 
 	if ((key_info.handle_flags & TEE_HANDLE_FLAG_INITIALIZED) != 0)
 		TEE_Panic(0);
-	if (key_info.obj_type != TEE_TYPE_GENERIC_SECRET)
+	if (!derived_key_type_ok(operation->info.algorithm,
+				 key_info.obj_type))
 		return TEE_PANIC_INVALID_ALG_2;
 
 	__utee_from_attr(ua, params, paramCount);
@@ -3129,6 +3165,9 @@ int rand(void)
 
 TEE_Result TEE_IsAlgorithmSupported(uint32_t alg, uint32_t element)
 {
+	if (IS_ENABLED(CFG_CRYPTO_HKDF) && alg == TEE_ALG_HKDF)
+		goto check_element_none;
+
 	if (IS_ENABLED(CFG_CRYPTO_AES)) {
 		if (IS_ENABLED(CFG_CRYPTO_ECB)) {
 			if (alg == TEE_ALG_AES_ECB_NOPAD)
