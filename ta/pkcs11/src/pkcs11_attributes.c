@@ -63,6 +63,20 @@ static uint32_t pkcs11_func2ckfm(enum processing_func function)
 	}
 }
 
+/*
+ * PKCS#11 v3.2 Table 280 footnote 1: CKM_ML_DSA verifies in parts only
+ * through C_VerifySignatureInit(); C_Verify() is single part. (The v3.3
+ * draft lifts this.)
+ */
+static bool mldsa_verify_in_parts_refused(struct pkcs11_session *session,
+					  uint32_t mechanism_type,
+					  enum processing_func function)
+{
+	return mechanism_type == PKCS11_CKM_ML_DSA &&
+	       function == PKCS11_FUNCTION_VERIFY &&
+	       !session->processing->verify_signature;
+}
+
 enum pkcs11_rc
 check_mechanism_against_processing(struct pkcs11_session *session,
 				   enum pkcs11_mechanism_id mechanism_type,
@@ -116,7 +130,10 @@ check_mechanism_against_processing(struct pkcs11_session *session,
 			return PKCS11_CKR_OPERATION_ACTIVE;
 		}
 
-		allowed = !mechanism_is_one_shot_only(mechanism_type);
+		allowed = !mechanism_is_one_shot_only(mechanism_type) &&
+			  !mldsa_verify_in_parts_refused(session,
+							 mechanism_type,
+							 function);
 		break;
 
 	case PKCS11_FUNC_STEP_UPDATE_KEY:
@@ -138,7 +155,11 @@ check_mechanism_against_processing(struct pkcs11_session *session,
 			EMSG("Cannot perform final on oneshot processing");
 			return PKCS11_CKR_OPERATION_ACTIVE;
 		}
-		return PKCS11_CKR_OK;
+
+		allowed = !mldsa_verify_in_parts_refused(session,
+							 mechanism_type,
+							 function);
+		break;
 
 	default:
 		TEE_Panic(step);

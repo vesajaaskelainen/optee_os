@@ -281,6 +281,83 @@ static uint32_t mldsa_prehash_algo(uint32_t hash_mechanism)
 	}
 }
 
+static enum pkcs11_rc shake256_64(const void *in, size_t in_len,
+				  uint8_t out[MLDSA_TR_LEN])
+{
+	TEE_OperationHandle op = TEE_HANDLE_NULL;
+	size_t out_len = MLDSA_TR_LEN;
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	res = TEE_AllocateOperation(&op, TEE_ALG_SHAKE256, TEE_MODE_DIGEST, 0);
+	if (res)
+		return tee2pkcs_error(res);
+	TEE_DigestUpdate(op, in, in_len);
+	res = TEE_DigestExtract(op, out, &out_len);
+	TEE_FreeOperation(op);
+
+	return tee2pkcs_error(res);
+}
+
+/*
+ * tr = SHAKE256(pk, 64) (FIPS 204 Algorithm 7 step 6). An expanded private
+ * key holds it at bytes 64-127; for a private key known only by its seed,
+ * the TEE expands the key to give the public key.
+ */
+static enum pkcs11_rc mldsa_get_tr(struct pkcs11_object *obj, int idx,
+				   uint8_t tr[MLDSA_TR_LEN])
+{
+	TEE_ObjectHandle key = TEE_HANDLE_NULL;
+	TEE_Attribute *tee_attrs = NULL;
+	enum pkcs11_rc rc = PKCS11_CKR_OK;
+	TEE_Result res = TEE_ERROR_GENERIC;
+	size_t tee_count = 0;
+	uint8_t *pk = NULL;
+	size_t pk_len = 0;
+	uint32_t size = 0;
+	void *value = NULL;
+
+	if (get_attribute_ptr(obj->attributes, PKCS11_CKA_VALUE, &value,
+			      &size))
+		size = 0;
+
+	if (get_class(obj->attributes) == PKCS11_CKO_PUBLIC_KEY) {
+		if (size != mldsa_sets[idx].pk_len)
+			return PKCS11_CKR_KEY_TYPE_INCONSISTENT;
+		return shake256_64(value, size, tr);
+	}
+
+	if (size == mldsa_sets[idx].sk_len) {
+		TEE_MemMove(tr, (uint8_t *)value + 64, MLDSA_TR_LEN);
+		return PKCS11_CKR_OK;
+	}
+
+	pk_len = mldsa_sets[idx].pk_len;
+	pk = TEE_Malloc(pk_len, TEE_MALLOC_FILL_ZERO);
+	if (!pk)
+		return PKCS11_CKR_DEVICE_MEMORY;
+
+	rc = load_tee_mldsa_key_attrs(&tee_attrs, &tee_count, obj);
+	if (rc)
+		goto out;
+
+	res = TEE_AllocateTransientObject(TEE_TYPE_MLDSA_KEYPAIR,
+					  mldsa_sets[idx].tee_size, &key);
+	if (!res)
+		res = TEE_PopulateTransientObject(key, tee_attrs, tee_count);
+	if (!res)
+		res = TEE_GetObjectBufferAttribute(key,
+						   TEE_ATTR_MLDSA_PUBLIC_VALUE,
+						   pk, &pk_len);
+	rc = tee2pkcs_error(res);
+	if (!rc)
+		rc = shake256_64(pk, pk_len, tr);
+out:
+	TEE_FreeTransientObject(key);
+	TEE_Free(tee_attrs);
+	TEE_Free(pk);
+	return rc;
+}
+
 /*
  * CK_SIGN_ADDITIONAL_CONTEXT, or CK_HASH_SIGN_ADDITIONAL_CONTEXT for
  * CKM_HASH_ML_DSA, as serialized by libckteec: hedge variant, context
@@ -355,8 +432,13 @@ pkcs2tee_proc_params_mldsa(struct active_processing *proc,
 	ctx->hedge = hedge;
 	ctx->prehash = prehash;
 	ctx->sig_len = mldsa_sets[idx].sig_len;
+	ctx->mu_started = false;
 	ctx->ctx_len = ctx_len;
 	TEE_MemMove(ctx->ctx, ctx_data, ctx_len);
+
+	/* CKM_ML_DSA may come in parts: keep tr for mu */
+	if (proc_params->id == PKCS11_CKM_ML_DSA)
+		return mldsa_get_tr(obj, idx, ctx->tr);
 
 	return PKCS11_CKR_OK;
 }
@@ -399,4 +481,73 @@ size_t mldsa_prehash_size(uint32_t tee_hash_algo)
 	default:
 		return TEE_ALG_GET_DIGEST_SIZE(tee_hash_algo);
 	}
+}
+
+/*
+ * CKM_ML_DSA in parts: mu = SHAKE256(tr || M', 64) with M' = 0 || |ctx| ||
+ * ctx || M (FIPS 204 Algorithms 2 and 7), absorbed as the parts come.
+ */
+enum pkcs11_rc mldsa_mu_update(struct active_processing *proc,
+			       const void *data, size_t size)
+{
+	struct mldsa_processing_ctx *ctx = proc->extra_ctx;
+	uint8_t prefix[2] = { };
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	if (!ctx->mu_started) {
+		assert(proc->tee_op_handle2 == TEE_HANDLE_NULL);
+		res = TEE_AllocateOperation(&proc->tee_op_handle2,
+					    TEE_ALG_SHAKE256, TEE_MODE_DIGEST,
+					    0);
+		if (res)
+			return tee2pkcs_error(res);
+
+		prefix[1] = ctx->ctx_len;
+		TEE_DigestUpdate(proc->tee_op_handle2, ctx->tr, MLDSA_TR_LEN);
+		TEE_DigestUpdate(proc->tee_op_handle2, prefix, sizeof(prefix));
+		if (ctx->ctx_len)
+			TEE_DigestUpdate(proc->tee_op_handle2, ctx->ctx,
+					 ctx->ctx_len);
+		ctx->mu_started = true;
+	}
+
+	if (size)
+		TEE_DigestUpdate(proc->tee_op_handle2, data, size);
+
+	return PKCS11_CKR_OK;
+}
+
+enum pkcs11_rc mldsa_mu_final(struct active_processing *proc,
+			      uint8_t mu[MLDSA_MU_LEN])
+{
+	size_t mu_len = MLDSA_MU_LEN;
+	enum pkcs11_rc rc = PKCS11_CKR_OK;
+
+	/* No part given: the empty message */
+	rc = mldsa_mu_update(proc, NULL, 0);
+	if (rc)
+		return rc;
+
+	return tee2pkcs_error(TEE_DigestExtract(proc->tee_op_handle2, mu,
+						&mu_len));
+}
+
+/* The context is in mu, only the hedge variant remains */
+enum pkcs11_rc mldsa_mu_tee_attrs(struct active_processing *proc,
+				  TEE_Attribute **tee_attrs, size_t *count)
+{
+	struct mldsa_processing_ctx *ctx = proc->extra_ctx;
+	TEE_Attribute *attrs = NULL;
+
+	attrs = TEE_Malloc(2 * sizeof(TEE_Attribute),
+			   TEE_USER_MEM_HINT_NO_FILL_ZERO);
+	if (!attrs)
+		return PKCS11_CKR_DEVICE_MEMORY;
+
+	TEE_InitValueAttribute(&attrs[0], TEE_ATTR_MLDSA_HEDGE, ctx->hedge, 0);
+	TEE_InitValueAttribute(&attrs[1], TEE_ATTR_MLDSA_EXTERNAL_MU, 1, 0);
+
+	*tee_attrs = attrs;
+	*count = 2;
+	return PKCS11_CKR_OK;
 }

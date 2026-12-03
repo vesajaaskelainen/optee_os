@@ -86,10 +86,21 @@ struct eddsa_processing_ctx {
  * @ctx_len: Length of the context string
  * @ctx: Context string
  */
+/* FIPS 204: tr and mu are 64-byte SHAKE256 outputs */
+#define MLDSA_TR_LEN		64
+#define MLDSA_MU_LEN		64
+
+/*
+ * @tr, @mu_started: CKM_ML_DSA in parts. @tr is the hash of the public key
+ * (FIPS 204), the message representative mu is absorbed in the SHAKE256
+ * operation tee_op_handle2 once started.
+ */
 struct mldsa_processing_ctx {
 	uint32_t hedge;
 	uint32_t prehash;
 	uint32_t sig_len;
+	bool mu_started;
+	uint8_t tr[MLDSA_TR_LEN];
 	uint32_t ctx_len;
 	uint8_t ctx[];
 };
@@ -334,6 +345,15 @@ enum pkcs11_rc mldsa_tee_attrs(struct active_processing *proc,
 			       TEE_Attribute **tee_attrs, size_t *count);
 
 size_t mldsa_prehash_size(uint32_t tee_hash_algo);
+
+enum pkcs11_rc mldsa_mu_update(struct active_processing *proc,
+			       const void *data, size_t size);
+
+enum pkcs11_rc mldsa_mu_final(struct active_processing *proc,
+			      uint8_t mu[MLDSA_MU_LEN]);
+
+enum pkcs11_rc mldsa_mu_tee_attrs(struct active_processing *proc,
+				  TEE_Attribute **tee_attrs, size_t *count);
 
 size_t ecdsa_get_input_max_byte_size(TEE_OperationHandle op);
 
