@@ -138,12 +138,18 @@
  * TEE_ATTR_MLDSA_PREHASH: a = hash TEE_ALG_* for HashML-DSA, b = 0. The
  *	digest parameter is then the digest of the message. Pure ML-DSA, where
  *	the digest parameter is the message, if absent.
+ * TEE_ATTR_MLDSA_EXTERNAL_MU: a = 1, b = 0. The digest parameter is the
+ *	64-byte message representative mu of FIPS 204 (Algorithm 7 step 6,
+ *	Algorithm 8 step 7), computed by the caller from the public key, the
+ *	context and the message: signing and verification of a message given
+ *	in parts. Not with TEE_ATTR_MLDSA_CTX or TEE_ATTR_MLDSA_PREHASH.
  *
  * The hedge values match CKH_* of PKCS#11 v3.2.
  */
 #define TEE_ATTR_MLDSA_CTX			0xD00001C5
 #define TEE_ATTR_MLDSA_HEDGE			0xF00002C5
 #define TEE_ATTR_MLDSA_PREHASH			0xF00003C5
+#define TEE_ATTR_MLDSA_EXTERNAL_MU		0xF00005C5
 
 /*
  * ML-DSA expanded private key sk (FIPS 204 ML-DSA.KeyGen_internal), as a
