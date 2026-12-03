@@ -2609,6 +2609,11 @@ tee_svc_obj_ed25519_parse_params(const TEE_Attribute *params, size_t num_params,
 				return TEE_ERROR_BAD_PARAMETERS;
 			break;
 
+		case TEE_ATTR_ED25519_PH:
+			/* GP v1.2: any value other than 0 selects Ed25519ph */
+			*ph_flag = params[n].content.value.a;
+			break;
+
 		case TEE_ATTR_EDDSA_CTX:
 			/* several provided contexts are treated as error */
 			if (*ctx)
@@ -2684,6 +2689,18 @@ tee_svc_obj_ed25519_verify(struct ed25519_public_key *key,
 	return crypto_acipher_ed25519_verify(key, msg, msg_len, sig, sig_len);
 }
 
+/* The deprecated TEE_ATTR_ED25519_PH of GP v1.2 is only for Ed25519 */
+static bool has_ed25519_ph(const TEE_Attribute *params, size_t num_params)
+{
+	size_t n = 0;
+
+	for (n = 0; n < num_params; n++)
+		if (params[n].attributeID == TEE_ATTR_ED25519_PH)
+			return true;
+
+	return false;
+}
+
 static TEE_Result
 tee_svc_obj_ed448_sign(const struct ed448_keypair *key,
 		       const uint8_t *msg, size_t msg_len,
@@ -2694,6 +2711,9 @@ tee_svc_obj_ed448_sign(const struct ed448_keypair *key,
 	const uint8_t *ctx = NULL;
 	bool ph_flag = false;
 	size_t ctx_len = 0;
+
+	if (has_ed25519_ph(params, num_params))
+		return TEE_ERROR_BAD_PARAMETERS;
 
 	res = tee_svc_obj_ed25519_parse_params(params, num_params, &ph_flag,
 					       &ctx, &ctx_len);
@@ -2714,6 +2734,9 @@ tee_svc_obj_ed448_verify(const struct ed448_public_key *key,
 	const uint8_t *ctx = NULL;
 	bool ph_flag = false;
 	size_t ctx_len = 0;
+
+	if (has_ed25519_ph(params, num_params))
+		return TEE_ERROR_BAD_PARAMETERS;
 
 	res = tee_svc_obj_ed25519_parse_params(params, num_params, &ph_flag,
 					       &ctx, &ctx_len);
