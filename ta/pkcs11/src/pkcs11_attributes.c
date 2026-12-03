@@ -2075,6 +2075,8 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
 	case PKCS11_CKM_AES_GCM:
 	case PKCS11_CKM_AES_CMAC:
 	case PKCS11_CKM_AES_CMAC_GENERAL:
+	case PKCS11_CKM_AES_MAC:
+	case PKCS11_CKM_AES_MAC_GENERAL:
 	case PKCS11_CKM_CHACHA20:
 	case PKCS11_CKM_CHACHA20_POLY1305:
 	case PKCS11_CKM_POLY1305:

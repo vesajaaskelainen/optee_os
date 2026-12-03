@@ -40,6 +40,8 @@ bool processing_is_tee_symm(enum pkcs11_mechanism_id proc_id)
 	case PKCS11_CKM_SHA3_256_HMAC:
 	case PKCS11_CKM_SHA3_384_HMAC:
 	case PKCS11_CKM_SHA3_512_HMAC:
+	case PKCS11_CKM_AES_MAC:
+	case PKCS11_CKM_AES_MAC_GENERAL:
 	case PKCS11_CKM_AES_CMAC_GENERAL:
 	case PKCS11_CKM_MD5_HMAC_GENERAL:
 	case PKCS11_CKM_SHA_1_HMAC_GENERAL:
@@ -87,6 +89,9 @@ pkcs2tee_algorithm(uint32_t *tee_id, struct pkcs11_attribute_head *proc_params)
 		{ PKCS11_CKM_AES_GCM, TEE_ALG_AES_GCM },
 		{ PKCS11_CKM_AES_CMAC, TEE_ALG_AES_CMAC },
 		{ PKCS11_CKM_AES_CMAC_GENERAL, TEE_ALG_AES_CMAC },
+		/* FIPS 113 CBC-MAC, the TA pads with zeros */
+		{ PKCS11_CKM_AES_MAC, TEE_ALG_AES_CBC_MAC_NOPAD },
+		{ PKCS11_CKM_AES_MAC_GENERAL, TEE_ALG_AES_CBC_MAC_NOPAD },
 		/* ChaCha20 and Poly1305 */
 		{ PKCS11_CKM_CHACHA20, TEE_ALG_CHACHA20 },
 		{ PKCS11_CKM_CHACHA20_POLY1305, TEE_ALG_CHACHA20_POLY1305 },
@@ -330,6 +335,8 @@ allocate_tee_operation(struct pkcs11_session *session,
 		break;
 	case PKCS11_CKM_AES_CMAC:
 	case PKCS11_CKM_AES_CMAC_GENERAL:
+	case PKCS11_CKM_AES_MAC:
+	case PKCS11_CKM_AES_MAC_GENERAL:
 	case PKCS11_CKM_POLY1305:
 		mode = TEE_MODE_MAC;
 		break;
@@ -644,6 +651,7 @@ input_hmac_len_is_valid(struct pkcs11_attribute_head *proc_params,
 		sign_sz = TEE_SHA512_HASH_SIZE;
 		break;
 	case PKCS11_CKM_AES_CMAC_GENERAL:
+	case PKCS11_CKM_AES_MAC_GENERAL:
 		sign_sz = TEE_AES_BLOCK_SIZE;
 		break;
 	default:
@@ -652,6 +660,102 @@ input_hmac_len_is_valid(struct pkcs11_attribute_head *proc_params,
 
 	if (!hmac_len || hmac_len > sign_sz)
 		return PKCS11_CKR_SIGNATURE_LEN_RANGE;
+
+	return PKCS11_CKR_OK;
+}
+
+/*
+ * CKM_AES_MAC and CKM_AES_MAC_GENERAL: CBC-MAC of FIPS 113 with AES, the
+ * data padded with zeros to a positive number of blocks (ISO/IEC 9797-1
+ * padding method 1), the MAC the first @mac_len bytes of the last block.
+ * @mac_len comes first, as the length of the HMAC_GENERAL mechanisms.
+ */
+struct aes_mac_ctx {
+	uint32_t mac_len;
+	size_t data_len;
+};
+
+static enum pkcs11_rc init_aes_mac(struct pkcs11_session *session,
+				   struct pkcs11_attribute_head *proc_params)
+{
+	struct aes_mac_ctx *ctx = NULL;
+	uint32_t mac_len = TEE_AES_BLOCK_SIZE / 2;
+	enum pkcs11_rc rc = PKCS11_CKR_OK;
+
+	if (proc_params->id == PKCS11_CKM_AES_MAC) {
+		if (proc_params->size)
+			return PKCS11_CKR_MECHANISM_PARAM_INVALID;
+	} else {
+		if (proc_params->size != sizeof(uint32_t))
+			return PKCS11_CKR_MECHANISM_PARAM_INVALID;
+		TEE_MemMove(&mac_len, proc_params->data, sizeof(uint32_t));
+		rc = input_hmac_len_is_valid(proc_params, mac_len);
+		if (rc)
+			return rc;
+	}
+
+	ctx = TEE_Malloc(sizeof(*ctx), TEE_MALLOC_FILL_ZERO);
+	if (!ctx)
+		return PKCS11_CKR_DEVICE_MEMORY;
+	ctx->mac_len = mac_len;
+	session->processing->extra_ctx = ctx;
+
+	/* The CBC IV is 0 */
+	TEE_MACInit(session->processing->tee_op_handle, NULL, 0);
+
+	return PKCS11_CKR_OK;
+}
+
+static void aes_mac_update(struct active_processing *proc, const void *data,
+			   size_t size)
+{
+	struct aes_mac_ctx *ctx = proc->extra_ctx;
+
+	ctx->data_len += size;
+	TEE_MACUpdate(proc->tee_op_handle, data, size);
+}
+
+static enum pkcs11_rc aes_mac_final(struct active_processing *proc,
+				    enum processing_func function,
+				    const void *in, size_t in_size,
+				    const void *sig, size_t sig_size,
+				    void *out, size_t *out_size)
+{
+	struct aes_mac_ctx *ctx = proc->extra_ctx;
+	uint8_t pad[TEE_AES_BLOCK_SIZE] = { };
+	uint8_t mac[TEE_AES_BLOCK_SIZE] = { };
+	size_t total = ctx->data_len + in_size;
+	size_t mac_size = sizeof(mac);
+	TEE_Result res = TEE_ERROR_GENERIC;
+	size_t pad_len = 0;
+
+	/* Answer a size query before the operation ends */
+	if (function == PKCS11_FUNCTION_SIGN && *out_size < ctx->mac_len) {
+		*out_size = ctx->mac_len;
+		return PKCS11_CKR_BUFFER_TOO_SMALL;
+	}
+	if (function == PKCS11_FUNCTION_VERIFY && sig_size != ctx->mac_len)
+		return PKCS11_CKR_SIGNATURE_LEN_RANGE;
+
+	pad_len = TEE_AES_BLOCK_SIZE - total % TEE_AES_BLOCK_SIZE;
+	if (pad_len == TEE_AES_BLOCK_SIZE && total)
+		pad_len = 0;
+
+	if (in_size)
+		TEE_MACUpdate(proc->tee_op_handle, in, in_size);
+	res = TEE_MACComputeFinal(proc->tee_op_handle, pad, pad_len, mac,
+				  &mac_size);
+	if (res)
+		return tee2pkcs_error(res);
+
+	if (function == PKCS11_FUNCTION_SIGN) {
+		TEE_MemMove(out, mac, ctx->mac_len);
+		*out_size = ctx->mac_len;
+		return PKCS11_CKR_OK;
+	}
+
+	if (TEE_MemCompare(sig, mac, ctx->mac_len))
+		return PKCS11_CKR_SIGNATURE_INVALID;
 
 	return PKCS11_CKR_OK;
 }
@@ -713,6 +817,10 @@ init_tee_operation(struct pkcs11_session *session,
 
 		TEE_MACInit(session->processing->tee_op_handle, NULL, 0);
 		rc = PKCS11_CKR_OK;
+		break;
+	case PKCS11_CKM_AES_MAC:
+	case PKCS11_CKM_AES_MAC_GENERAL:
+		rc = init_aes_mac(session, proc_params);
 		break;
 	case PKCS11_CKM_AES_ECB:
 		if (proc_params->size)
@@ -1011,6 +1119,18 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 	 * Feed active operation with data
 	 */
 	switch (proc->mecha_type) {
+	case PKCS11_CKM_AES_MAC:
+	case PKCS11_CKM_AES_MAC_GENERAL:
+		if (step == PKCS11_FUNC_STEP_FINAL ||
+		    step == PKCS11_FUNC_STEP_ONESHOT)
+			break;
+
+		if (!in_buf && in_size)
+			return PKCS11_CKR_ARGUMENTS_BAD;
+
+		aes_mac_update(proc, in_buf, in_size);
+		rc = PKCS11_CKR_OK;
+		break;
 	case PKCS11_CKM_AES_CMAC:
 	case PKCS11_CKM_POLY1305:
 	case PKCS11_CKM_MD5_HMAC:
@@ -1133,6 +1253,13 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 	 * Finalize (PKCS11_FUNC_STEP_ONESHOT/_FINAL) operation
 	 */
 	switch (proc->mecha_type) {
+	case PKCS11_CKM_AES_MAC:
+	case PKCS11_CKM_AES_MAC_GENERAL:
+		rc = aes_mac_final(proc, function, in_buf, in_size, in2_buf,
+				   in2_size, out_buf, &out_size);
+		if (function == PKCS11_FUNCTION_SIGN)
+			output_data = true;
+		break;
 	case PKCS11_CKM_AES_CMAC:
 	case PKCS11_CKM_POLY1305:
 	case PKCS11_CKM_MD5_HMAC:
