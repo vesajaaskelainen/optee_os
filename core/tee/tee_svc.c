@@ -119,7 +119,11 @@ static const bool crypto_not_supported;
 static const uint32_t crypto_max_retained_data = TEE_MAX_RETAINED_DATA;
 
 /*
- * Trusted storage anti rollback protection level
+ * Trusted storage anti rollback protection level of the private storage,
+ * the only Trusted Storage Space OP-TEE provides. Reported as
+ * gpd.tee.trustedStorage.private.rollbackProtection (GP v1.3), and as the
+ * deprecated antiRollback.protectionLevel (v1.2) and
+ * rollbackDetection.protectionLevel (v1.1).
  * 100: Antirollback enforced at REE level
  * 1000: Antirollback TEE-controlled hardware
  */
@@ -532,7 +536,19 @@ const struct tee_props tee_propset_tee[] = {
 		.len = sizeof(crypto_max_retained_data)
 	},
 	{
+		.name = "gpd.tee.trustedStorage.private.rollbackProtection",
+		.prop_type = USER_TA_PROP_TYPE_U32,
+		.data = &ts_antiroll_prot_lvl,
+		.len = sizeof(ts_antiroll_prot_lvl)
+	},
+	{
 		.name = "gpd.tee.trustedStorage.antiRollback.protectionLevel",
+		.prop_type = USER_TA_PROP_TYPE_U32,
+		.data = &ts_antiroll_prot_lvl,
+		.len = sizeof(ts_antiroll_prot_lvl)
+	},
+	{
+		.name = "gpd.tee.trustedStorage.rollbackDetection.protectionLevel",
 		.prop_type = USER_TA_PROP_TYPE_U32,
 		.data = &ts_antiroll_prot_lvl,
 		.len = sizeof(ts_antiroll_prot_lvl)
