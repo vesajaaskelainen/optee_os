@@ -46,6 +46,9 @@ static enum processing_func func_for_cmd(enum pkcs11_ta_cmd cmd)
 	case PKCS11_CMD_VERIFY_ONESHOT:
 	case PKCS11_CMD_VERIFY_UPDATE:
 	case PKCS11_CMD_VERIFY_FINAL:
+	case PKCS11_CMD_VERIFY_SIGNATURE_ONESHOT:
+	case PKCS11_CMD_VERIFY_SIGNATURE_UPDATE:
+	case PKCS11_CMD_VERIFY_SIGNATURE_FINAL:
 		return PKCS11_FUNCTION_VERIFY;
 	case PKCS11_CMD_DIGEST_UPDATE:
 	case PKCS11_CMD_DIGEST_KEY:
@@ -104,6 +107,9 @@ void release_active_processing(struct pkcs11_session *session)
 {
 	if (!session->processing)
 		return;
+
+	TEE_Free(session->processing->signature);
+	session->processing->signature = NULL;
 
 	switch (session->processing->mecha_type) {
 	case PKCS11_CKM_AES_GCM:
@@ -715,10 +721,11 @@ out_free:
  * @function - encrypt, decrypt, sign, verify, digest, ...
  * @step - update, oneshot, final
  */
-enum pkcs11_rc entry_processing_step(struct pkcs11_client *client,
-				     uint32_t ptypes, TEE_Param *params,
-				     enum processing_func function,
-				     enum processing_step step)
+static enum pkcs11_rc processing_step(struct pkcs11_client *client,
+				      uint32_t ptypes, TEE_Param *params,
+				      enum processing_func function,
+				      enum processing_step step,
+				      bool verify_signature)
 {
 	TEE_Param *ctrl = params;
 	enum pkcs11_rc rc = PKCS11_CKR_OK;
@@ -752,6 +759,15 @@ enum pkcs11_rc entry_processing_step(struct pkcs11_client *client,
 	rc = get_active_session(session, function);
 	if (rc)
 		return rc;
+
+	/*
+	 * An operation started by C_VerifySignatureInit() continues only with
+	 * C_VerifySignature*(), one started by C_VerifyInit() only with
+	 * C_Verify*(); the other API finds no operation of its own.
+	 */
+	if (function == PKCS11_FUNCTION_VERIFY &&
+	    session->processing->verify_signature != verify_signature)
+		return PKCS11_CKR_OPERATION_NOT_INITIALIZED;
 
 	if (step == PKCS11_FUNC_STEP_UPDATE_KEY) {
 		assert(function == PKCS11_FUNCTION_DIGEST);
@@ -1079,6 +1095,124 @@ out_free:
 	TEE_Free(template);
 	TEE_Free(head);
 	TEE_Free(out_buf);
+
+	return rc;
+}
+
+enum pkcs11_rc entry_processing_step(struct pkcs11_client *client,
+				     uint32_t ptypes, TEE_Param *params,
+				     enum processing_func function,
+				     enum processing_step step)
+{
+	return processing_step(client, ptypes, params, function, step, false);
+}
+
+/*
+ * PKCS#11 v3.2 C_VerifySignatureInit(): C_VerifyInit() with the signature
+ * given up front. The signature is kept with the active processing until
+ * C_VerifySignature() or C_VerifySignatureFinal() verifies it.
+ */
+enum pkcs11_rc entry_verify_signature_init(struct pkcs11_client *client,
+					   uint32_t ptypes, TEE_Param *params)
+{
+	const uint32_t exp_pt = TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_INOUT,
+						TEE_PARAM_TYPE_NONE,
+						TEE_PARAM_TYPE_MEMREF_INPUT,
+						TEE_PARAM_TYPE_NONE);
+	const uint32_t init_pt = TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_INOUT,
+						 TEE_PARAM_TYPE_NONE,
+						 TEE_PARAM_TYPE_NONE,
+						 TEE_PARAM_TYPE_NONE);
+	struct pkcs11_session *session = NULL;
+	struct serialargs ctrlargs = { };
+	enum pkcs11_rc rc = PKCS11_CKR_OK;
+	void *signature = NULL;
+	uint32_t size = 0;
+
+	if (!client || ptypes != exp_pt)
+		return PKCS11_CKR_ARGUMENTS_BAD;
+
+	size = params[2].memref.size;
+	if (size && !params[2].memref.buffer)
+		return PKCS11_CKR_ARGUMENTS_BAD;
+
+	signature = TEE_Malloc(size, TEE_MALLOC_FILL_ZERO);
+	if (!signature)
+		return PKCS11_CKR_DEVICE_MEMORY;
+	TEE_MemMove(signature, params[2].memref.buffer, size);
+
+	rc = entry_processing_init(client, init_pt, params,
+				   PKCS11_FUNCTION_VERIFY);
+	if (rc)
+		goto err;
+
+	/* Initialized, so the session handle is valid */
+	serialargs_init(&ctrlargs, params[0].memref.buffer,
+			params[0].memref.size);
+	rc = serialargs_get_session_from_handle(&ctrlargs, client, &session);
+	if (rc)
+		goto err;
+
+	session->processing->verify_signature = true;
+	session->processing->signature = signature;
+	session->processing->signature_size = size;
+
+	return PKCS11_CKR_OK;
+
+err:
+	TEE_Free(signature);
+	return rc;
+}
+
+/*
+ * PKCS#11 v3.2 C_VerifySignature(), C_VerifySignatureUpdate() and
+ * C_VerifySignatureFinal(): the verification steps, with the signature
+ * given at initialization passed as the signature parameter.
+ */
+enum pkcs11_rc entry_verify_signature_step(struct pkcs11_client *client,
+					   uint32_t ptypes, TEE_Param *params,
+					   enum processing_step step)
+{
+	struct pkcs11_session *session = NULL;
+	struct serialargs ctrlargs = { };
+	enum pkcs11_rc rc = PKCS11_CKR_OK;
+	TEE_Param p[TEE_NUM_PARAMS] = { };
+
+	if (!client ||
+	    TEE_PARAM_TYPE_GET(ptypes, 0) != TEE_PARAM_TYPE_MEMREF_INOUT ||
+	    TEE_PARAM_TYPE_GET(ptypes, 2) != TEE_PARAM_TYPE_NONE ||
+	    TEE_PARAM_TYPE_GET(ptypes, 3) != TEE_PARAM_TYPE_NONE)
+		return PKCS11_CKR_ARGUMENTS_BAD;
+
+	if (step == PKCS11_FUNC_STEP_UPDATE)
+		return processing_step(client, ptypes, params,
+				       PKCS11_FUNCTION_VERIFY, step, true);
+
+	serialargs_init(&ctrlargs, params[0].memref.buffer,
+			params[0].memref.size);
+	rc = serialargs_get_session_from_handle(&ctrlargs, client, &session);
+	if (rc)
+		return rc;
+
+	rc = get_active_session(session, PKCS11_FUNCTION_VERIFY);
+	if (rc)
+		return rc;
+	if (!session->processing->verify_signature)
+		return PKCS11_CKR_OPERATION_NOT_INITIALIZED;
+
+	TEE_MemMove(p, params, sizeof(p));
+	p[2].memref.buffer = session->processing->signature;
+	p[2].memref.size = session->processing->signature_size;
+	ptypes = TEE_PARAM_TYPES(TEE_PARAM_TYPE_GET(ptypes, 0),
+				 TEE_PARAM_TYPE_GET(ptypes, 1),
+				 TEE_PARAM_TYPE_MEMREF_INPUT,
+				 TEE_PARAM_TYPE_NONE);
+
+	rc = processing_step(client, ptypes, p, PKCS11_FUNCTION_VERIFY, step,
+			     true);
+
+	/* Only the return code goes back in memref[0] */
+	params[0].memref.size = p[0].memref.size;
 
 	return rc;
 }

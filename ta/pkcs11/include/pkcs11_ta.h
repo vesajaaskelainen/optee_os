@@ -713,6 +713,62 @@ enum pkcs11_ta_cmd {
 	 * This command relates to the PKCS#11 API function C_UnwrapKey().
 	 */
 	PKCS11_CMD_UNWRAP_KEY = 52,
+
+	/*
+	 * PKCS11_CMD_VERIFY_SIGNATURE_INIT - Initialize a signature
+	 *                                    verification, the signature given
+	 *
+	 * [in]  memref[0] = [
+	 *              32bit session handle,
+	 *              32bit key handle,
+	 *              (struct pkcs11_attribute_head)mechanism +
+	 *                                            mechanism params,
+	 *	 ]
+	 * [out] memref[0] = 32bit return code, enum pkcs11_rc
+	 * [in]  memref[2] = signature to verify
+	 *
+	 * This command relates to the PKCS#11 v3.2 API function
+	 * C_VerifySignatureInit(). The operation it starts is continued only
+	 * by the PKCS11_CMD_VERIFY_SIGNATURE_* commands below.
+	 */
+	PKCS11_CMD_VERIFY_SIGNATURE_INIT = 55,
+
+	/*
+	 * PKCS11_CMD_VERIFY_SIGNATURE_ONESHOT - Verify the signature given at
+	 *                                       initialization on data
+	 *
+	 * [in]  memref[0] = 32bit session handle
+	 * [out] memref[0] = 32bit return code, enum pkcs11_rc
+	 * [in]  memref[1] = input data to be processed
+	 *
+	 * This command relates to the PKCS#11 v3.2 API function
+	 * C_VerifySignature().
+	 */
+	PKCS11_CMD_VERIFY_SIGNATURE_ONESHOT = 56,
+
+	/*
+	 * PKCS11_CMD_VERIFY_SIGNATURE_UPDATE - Process a data part
+	 *
+	 * [in]  memref[0] = 32bit session handle
+	 * [out] memref[0] = 32bit return code, enum pkcs11_rc
+	 * [in]  memref[1] = input data to be processed
+	 *
+	 * This command relates to the PKCS#11 v3.2 API function
+	 * C_VerifySignatureUpdate().
+	 */
+	PKCS11_CMD_VERIFY_SIGNATURE_UPDATE = 57,
+
+	/*
+	 * PKCS11_CMD_VERIFY_SIGNATURE_FINAL - Verify the signature given at
+	 *                                     initialization on the data parts
+	 *
+	 * [in]  memref[0] = 32bit session handle
+	 * [out] memref[0] = 32bit return code, enum pkcs11_rc
+	 *
+	 * This command relates to the PKCS#11 v3.2 API function
+	 * C_VerifySignatureFinal().
+	 */
+	PKCS11_CMD_VERIFY_SIGNATURE_FINAL = 58,
 };
 
 /*
