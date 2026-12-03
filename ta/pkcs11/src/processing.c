@@ -153,6 +153,10 @@ size_t get_object_key_bit_size(struct pkcs11_object *obj)
 	case PKCS11_CKK_SHA256_HMAC:
 	case PKCS11_CKK_SHA384_HMAC:
 	case PKCS11_CKK_SHA512_HMAC:
+	case PKCS11_CKK_SHA3_224_HMAC:
+	case PKCS11_CKK_SHA3_256_HMAC:
+	case PKCS11_CKK_SHA3_384_HMAC:
+	case PKCS11_CKK_SHA3_512_HMAC:
 		if (get_attribute_ptr(attrs, PKCS11_CKA_VALUE, NULL, &a_size))
 			return 0;
 

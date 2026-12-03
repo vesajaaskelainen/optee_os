@@ -30,6 +30,10 @@ bool processing_is_tee_digest(enum pkcs11_mechanism_id mecha_id)
 	case PKCS11_CKM_SHA256:
 	case PKCS11_CKM_SHA384:
 	case PKCS11_CKM_SHA512:
+	case PKCS11_CKM_SHA3_224:
+	case PKCS11_CKM_SHA3_256:
+	case PKCS11_CKM_SHA3_384:
+	case PKCS11_CKM_SHA3_512:
 		return true;
 	default:
 		return false;
@@ -49,6 +53,10 @@ pkcs2tee_algorithm(uint32_t *tee_id, struct pkcs11_attribute_head *proc_params)
 		{ PKCS11_CKM_SHA256, TEE_ALG_SHA256 },
 		{ PKCS11_CKM_SHA384, TEE_ALG_SHA384 },
 		{ PKCS11_CKM_SHA512, TEE_ALG_SHA512 },
+		{ PKCS11_CKM_SHA3_224, TEE_ALG_SHA3_224 },
+		{ PKCS11_CKM_SHA3_256, TEE_ALG_SHA3_256 },
+		{ PKCS11_CKM_SHA3_384, TEE_ALG_SHA3_384 },
+		{ PKCS11_CKM_SHA3_512, TEE_ALG_SHA3_512 },
 	};
 	size_t n = 0;
 
