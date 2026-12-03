@@ -87,6 +87,14 @@ TEE_Result __GP11_TEE_OpenTASession(const TEE_UUID *destination,
 				    TEE_TASessionHandle *session,
 				    uint32_t *returnOrigin);
 
+TEE_Result TEE_OpenRemoteTASession(const char *remoteTEE,
+				   const TEE_UUID *destination,
+				   uint32_t cancellationRequestTimeout,
+				   uint32_t paramTypes,
+				   TEE_Param params[TEE_NUM_PARAMS],
+				   TEE_TASessionHandle *session,
+				   uint32_t *returnOrigin);
+
 void TEE_CloseTASession(TEE_TASessionHandle session);
 
 TEE_Result TEE_InvokeTACommand(TEE_TASessionHandle session,
