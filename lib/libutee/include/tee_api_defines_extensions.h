@@ -35,6 +35,18 @@
 
 /*
  * HMAC-based Extract-and-Expand Key Derivation Function (HKDF)
+ *
+ * Deprecated: GP TEE Internal Core API v1.3 and later define HKDF as
+ * TEE_ALG_HKDF, which new code should use. The identifiers below stay
+ * for existing Trusted Applications and map as follows:
+ * - TEE_ALG_HKDF_<hash>_DERIVE_KEY: TEE_ALG_HKDF, with the hash in
+ *   TEE_ATTR_HKDF_HASH_ALGORITHM (TEE_ALG_<hash>, TEE_ALG_SHA256 if
+ *   absent)
+ * - TEE_TYPE_HKDF_IKM: TEE_TYPE_HKDF, at most 1152 bits
+ * - TEE_ATTR_HKDF_IKM: TEE_ATTR_SECRET_VALUE
+ * - __OPTEE_TEE_ATTR_HKDF_SALT: TEE_ATTR_HKDF_SALT
+ * - __OPTEE_ATTR_HKDF_INFO: TEE_ATTR_HKDF_INFO
+ * - TEE_ATTR_HKDF_OKM_LENGTH: TEE_ATTR_KDF_KEY_SIZE, optional
  */
 
 #define TEE_ALG_HKDF_MD5_DERIVE_KEY     0x800010C0
