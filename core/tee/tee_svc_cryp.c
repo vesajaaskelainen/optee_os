@@ -3090,7 +3090,10 @@ static TEE_Result tee_svc_cryp_check_key_type(const struct tee_obj *o,
 #endif
 #if defined(CFG_CRYPTO_HKDF)
 	case TEE_MAIN_ALGO_HKDF:
-		req_key_type = TEE_TYPE_HKDF_IKM;
+		if (algo == TEE_ALG_HKDF)
+			req_key_type = TEE_TYPE_HKDF;
+		else
+			req_key_type = TEE_TYPE_HKDF_IKM;
 		break;
 #endif
 #if defined(CFG_CRYPTO_CONCAT_KDF)
@@ -3734,11 +3737,43 @@ TEE_Result syscall_cipher_final(unsigned long state, const void *src,
 }
 
 #if defined(CFG_CRYPTO_HKDF)
+/*
+ * TEE_ATTR_HKDF_HASH_ALGORITHM holds a GP digest algorithm identifier,
+ * tee_cryp_hkdf() takes the main hash of the HMAC and digest identifiers.
+ */
+static TEE_Result hkdf_gp_hash(uint32_t algo, uint32_t *hash_id)
+{
+	switch (algo) {
+	case TEE_ALG_MD5:
+	case TEE_ALG_SHA1:
+	case TEE_ALG_SHA224:
+	case TEE_ALG_SHA256:
+	case TEE_ALG_SHA384:
+	case TEE_ALG_SHA512:
+	case TEE_ALG_SHA3_224:
+	case TEE_ALG_SHA3_256:
+	case TEE_ALG_SHA3_384:
+	case TEE_ALG_SHA3_512:
+	case TEE_ALG_SM3:
+		*hash_id = TEE_ALG_GET_MAIN_ALG(algo);
+		return TEE_SUCCESS;
+	default:
+		return TEE_ERROR_BAD_PARAMETERS;
+	}
+}
+
+/*
+ * TEE_ALG_HKDF (GP v1.3) takes the hash from TEE_ATTR_HKDF_HASH_ALGORITHM,
+ * SHA-256 if absent, and the output length from TEE_ATTR_KDF_KEY_SIZE,
+ * default_okm_len (the maximum size of the derived key) if absent. The
+ * OP-TEE extension algorithms TEE_ALG_HKDF_<hash>_DERIVE_KEY fix the hash
+ * and require the length.
+ */
 static TEE_Result get_hkdf_params(uint32_t algo, const TEE_Attribute *params,
 				  uint32_t param_count,
 				  void **salt, size_t *salt_len, void **info,
 				  size_t *info_len, size_t *okm_len,
-				  uint32_t *hash_id)
+				  uint32_t *hash_id, size_t default_okm_len)
 {
 	TEE_Result res = TEE_SUCCESS;
 	size_t n;
@@ -3749,7 +3784,7 @@ static TEE_Result get_hkdf_params(uint32_t algo, const TEE_Attribute *params,
 	*salt_len = *info_len = *okm_len = 0;
 
 	if (algo == TEE_ALG_HKDF) {
-		*hash_id = TEE_ALG_SHA256;
+		*hash_id = TEE_MAIN_ALGO_SHA256;
 	} else {
 		*hash_id = TEE_ALG_GET_DIGEST_HASH(algo);
 		found |= HASH;
@@ -3792,7 +3827,9 @@ static TEE_Result get_hkdf_params(uint32_t algo, const TEE_Attribute *params,
 			break;
 		case TEE_ATTR_HKDF_HASH_ALGORITHM:
 			if (!(found & HASH)) {
-				*hash_id = p->content.value.a;
+				res = hkdf_gp_hash(p->content.value.a, hash_id);
+				if (res)
+					return res;
 				found |= HASH;
 			}
 			break;
@@ -3803,8 +3840,11 @@ static TEE_Result get_hkdf_params(uint32_t algo, const TEE_Attribute *params,
 
 	}
 
-	if (!(found & LENGTH))
-		return TEE_ERROR_BAD_PARAMETERS;
+	if (!(found & LENGTH)) {
+		if (algo != TEE_ALG_HKDF)
+			return TEE_ERROR_BAD_PARAMETERS;
+		*okm_len = default_okm_len;
+	}
 
 	return TEE_SUCCESS;
 }
@@ -4275,7 +4315,7 @@ ecdh_out:
 
 		res = get_hkdf_params(cs->algo, params, param_count, &salt,
 				      &salt_len, &info, &info_len, &okm_len,
-				      &hash_id);
+				      &hash_id, so->info.maxObjectSize / 8);
 		if (res != TEE_SUCCESS)
 			goto out;
 
