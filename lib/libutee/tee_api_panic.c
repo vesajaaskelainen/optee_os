@@ -50,6 +50,20 @@ TEE_Result __utee_maskable_panic(TEE_Result panic_code,
 	return panic_code;
 }
 
+TEE_Result __utee_masked_panic(TEE_Result res)
+{
+	switch (res) {
+	case TEE_ERROR_BAD_PARAMETERS:
+		return __utee_maskable_panic(res, TEE_PANIC_BAD_PARAMETERS);
+	case TEE_ERROR_NOT_SUPPORTED:
+		return __utee_maskable_panic(res, TEE_PANIC_INVALID_ALG);
+	default:
+		TEE_Panic(res);
+		/* Not reached */
+		return res;
+	}
+}
+
 static void check_res(const char *msg __maybe_unused, TEE_Result res)
 {
 	if (res) {

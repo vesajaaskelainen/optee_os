@@ -27,6 +27,15 @@ static inline TEE_Result __utee_ps_result(TEE_Result res)
 	return TEE_SUCCESS;
 }
 
+/*
+ * Error @res from the core in a TEE_Result function whose table gives
+ * TEE_PANIC_* codes with panics masked (GP v1.4 4.8.2): the conditions
+ * the core reports distinctly are masked as their TEE_PANIC_* code (an
+ * illegal parameter, an unsupported algorithm); any other error is a
+ * panic, masked or not.
+ */
+TEE_Result __utee_masked_panic(TEE_Result res);
+
 void __utee_from_attr(struct utee_attribute *ua, const TEE_Attribute *attrs,
 			uint32_t attr_count);
 void __utee_from_gp11_attr(struct utee_attribute *ua,
