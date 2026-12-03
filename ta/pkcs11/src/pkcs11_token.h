@@ -156,6 +156,8 @@ struct active_processing {
 	bool verify_signature;
 	void *signature;
 	uint32_t signature_size;
+	/* Bytes fed by update steps, for the minimum of CTS */
+	size_t data_size;
 };
 
 /*
