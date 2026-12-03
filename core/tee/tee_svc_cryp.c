@@ -636,6 +636,9 @@ static const struct tee_cryp_obj_type_props tee_cryp_obj_props[] = {
 		4096 / 8 + sizeof(struct tee_cryp_obj_secret),
 		tee_cryp_obj_secret_value_attrs),
 #if defined(CFG_CRYPTO_HKDF)
+	PROP(TEE_TYPE_HKDF, 8, 0, 1152,
+	     1152 / 8 + sizeof(struct tee_cryp_obj_secret),
+	     tee_cryp_obj_secret_value_attrs),
 	PROP(TEE_TYPE_HKDF_IKM, 8, 0, 4096,
 		4096 / 8 + sizeof(struct tee_cryp_obj_secret),
 		tee_cryp_obj_hkdf_ikm_attrs),
@@ -2816,6 +2819,7 @@ TEE_Result syscall_obj_generate_key(unsigned long obj, unsigned long key_size,
 	case TEE_TYPE_HMAC_SHA3_384:
 	case TEE_TYPE_HMAC_SHA3_512:
 	case TEE_TYPE_HMAC_SM3:
+	case TEE_TYPE_HKDF:
 	case TEE_TYPE_GENERIC_SECRET:
 		byte_size = key_size / 8;
 
