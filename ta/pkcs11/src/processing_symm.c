@@ -59,6 +59,7 @@ bool processing_is_tee_symm(enum pkcs11_mechanism_id proc_id)
 	case PKCS11_CKM_AES_CBC:
 	case PKCS11_CKM_AES_CBC_PAD:
 	case PKCS11_CKM_AES_CTS:
+	case PKCS11_CKM_AES_XTS:
 	case PKCS11_CKM_AES_CTR:
 	case PKCS11_CKM_AES_GCM:
 	case PKCS11_CKM_AES_ECB_ENCRYPT_DATA:
@@ -86,6 +87,7 @@ pkcs2tee_algorithm(uint32_t *tee_id, struct pkcs11_attribute_head *proc_params)
 		{ PKCS11_CKM_AES_CBC_ENCRYPT_DATA, TEE_ALG_AES_CBC_NOPAD },
 		{ PKCS11_CKM_AES_CTR, TEE_ALG_AES_CTR },
 		{ PKCS11_CKM_AES_CTS, TEE_ALG_AES_CTS },
+		{ PKCS11_CKM_AES_XTS, TEE_ALG_AES_XTS },
 		{ PKCS11_CKM_AES_GCM, TEE_ALG_AES_GCM },
 		{ PKCS11_CKM_AES_CMAC, TEE_ALG_AES_CMAC },
 		{ PKCS11_CKM_AES_CMAC_GENERAL, TEE_ALG_AES_CMAC },
@@ -408,6 +410,53 @@ static enum pkcs11_rc hash_secret_helper(enum pkcs11_mechanism_id mech_id,
 	return PKCS11_CKR_OK;
 }
 
+/*
+ * AES-XTS (NIST SP 800-38E): the key value is two AES keys, the data key
+ * and the tweak key, set as the two keys of the TEE operation. Not kept
+ * with the object, as the TEE has no object of that type.
+ */
+static enum pkcs11_rc load_tee_xts_keys(struct pkcs11_session *session,
+					struct pkcs11_object *obj)
+{
+	TEE_ObjectHandle key1 = TEE_HANDLE_NULL;
+	TEE_ObjectHandle key2 = TEE_HANDLE_NULL;
+	TEE_Attribute attr = { };
+	TEE_Result res = TEE_ERROR_GENERIC;
+	uint32_t size = 0;
+	void *value = NULL;
+
+	if (get_attribute_ptr(obj->attributes, PKCS11_CKA_VALUE, &value,
+			      &size) ||
+	    (size != 32 && size != 64))
+		return PKCS11_CKR_KEY_SIZE_RANGE;
+	size /= 2;
+
+	res = TEE_AllocateTransientObject(TEE_TYPE_AES, size * 8, &key1);
+	if (!res)
+		res = TEE_AllocateTransientObject(TEE_TYPE_AES, size * 8,
+						  &key2);
+	if (res)
+		goto out;
+
+	TEE_InitRefAttribute(&attr, TEE_ATTR_SECRET_VALUE, value, size);
+	res = TEE_PopulateTransientObject(key1, &attr, 1);
+	if (res)
+		goto out;
+	TEE_InitRefAttribute(&attr, TEE_ATTR_SECRET_VALUE,
+			     (uint8_t *)value + size, size);
+	res = TEE_PopulateTransientObject(key2, &attr, 1);
+	if (res)
+		goto out;
+
+	res = TEE_SetOperationKey2(session->processing->tee_op_handle, key1,
+				   key2);
+out:
+	TEE_FreeTransientObject(key1);
+	TEE_FreeTransientObject(key2);
+
+	return tee2pkcs_error(res);
+}
+
 static enum pkcs11_rc load_tee_key(struct pkcs11_session *session,
 				   struct pkcs11_object *obj,
 				   struct pkcs11_attribute_head *proc_params)
@@ -420,6 +469,9 @@ static enum pkcs11_rc load_tee_key(struct pkcs11_session *session,
 	TEE_Result res = TEE_ERROR_GENERIC;
 	uint32_t max_key_size = 0;
 	uint32_t min_key_size = 0;
+
+	if (proc_params->id == PKCS11_CKM_AES_XTS)
+		return load_tee_xts_keys(session, obj);
 
 	/*
 	 * The TEE key of a generic secret depends on the mechanism: its key
@@ -832,6 +884,7 @@ init_tee_operation(struct pkcs11_session *session,
 	case PKCS11_CKM_AES_CBC:
 	case PKCS11_CKM_AES_CBC_PAD:
 	case PKCS11_CKM_AES_CTS:
+	case PKCS11_CKM_AES_XTS:
 		if (proc_params->size != 16)
 			return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 
@@ -912,13 +965,19 @@ static enum pkcs11_rc input_data_size_is_valid(struct active_processing *proc,
 			return PKCS11_CKR_ENCRYPTED_DATA_LEN_RANGE;
 		break;
 	case PKCS11_CKM_AES_CBC_PAD:
-		/* Any length to encrypt, whole blocks of ciphertext */
+		/*
+		 * Any length to encrypt, whole blocks of ciphertext: in
+		 * parts, the total at the final step. A wrong length takes
+		 * precedence over a wrong padding (PKCS#11 v3.2 section
+		 * 5.1.6).
+		 */
 		if (function == PKCS11_FUNCTION_DECRYPT &&
-		    step == PKCS11_FUNC_STEP_ONESHOT &&
+		    step != PKCS11_FUNC_STEP_UPDATE &&
 		    (!in_size || in_size % TEE_AES_BLOCK_SIZE))
 			return PKCS11_CKR_ENCRYPTED_DATA_LEN_RANGE;
 		break;
 	case PKCS11_CKM_AES_CTS:
+	case PKCS11_CKM_AES_XTS:
 		/*
 		 * At least a block of data: a part of a multi-part
 		 * operation may be shorter, the total is checked at the
@@ -1120,7 +1179,9 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 		rc = input_data_size_is_valid(proc, function, step, in_size);
 		if (rc)
 			return rc;
-	} else if (proc->mecha_type == PKCS11_CKM_AES_CTS) {
+	} else if (proc->mecha_type == PKCS11_CKM_AES_CTS ||
+		   proc->mecha_type == PKCS11_CKM_AES_XTS ||
+		   proc->mecha_type == PKCS11_CKM_AES_CBC_PAD) {
 		rc = input_data_size_is_valid(proc, function, step,
 					      proc->data_size);
 		if (rc)
@@ -1191,6 +1252,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 	case PKCS11_CKM_AES_CBC:
 	case PKCS11_CKM_AES_CBC_PAD:
 	case PKCS11_CKM_AES_CTS:
+	case PKCS11_CKM_AES_XTS:
 	case PKCS11_CKM_AES_CTR:
 	case PKCS11_CKM_CHACHA20:
 		if (step == PKCS11_FUNC_STEP_FINAL ||
@@ -1385,6 +1447,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 	case PKCS11_CKM_AES_CBC:
 	case PKCS11_CKM_AES_CBC_PAD:
 	case PKCS11_CKM_AES_CTS:
+	case PKCS11_CKM_AES_XTS:
 	case PKCS11_CKM_AES_CTR:
 	case PKCS11_CKM_CHACHA20:
 		if (step == PKCS11_FUNC_STEP_ONESHOT && !in_buf) {

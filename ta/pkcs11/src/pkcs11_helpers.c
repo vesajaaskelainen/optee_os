@@ -338,6 +338,7 @@ static const struct any_id __maybe_unused string_class[] = {
 static const struct any_id __maybe_unused string_key_type[] = {
 	PKCS11_ID(PKCS11_CKK_AES),
 	PKCS11_ID(PKCS11_CKK_CHACHA20),
+	PKCS11_ID(PKCS11_CKK_AES_XTS),
 	PKCS11_ID(PKCS11_CKK_POLY1305),
 	PKCS11_ID(PKCS11_CKK_GENERIC_SECRET),
 	PKCS11_ID(PKCS11_CKK_MD5_HMAC),
@@ -493,6 +494,7 @@ bool key_type_is_symm_key(uint32_t id)
 	switch (key_type) {
 	case PKCS11_CKK_AES:
 	case PKCS11_CKK_CHACHA20:
+	case PKCS11_CKK_AES_XTS:
 	case PKCS11_CKK_POLY1305:
 	case PKCS11_CKK_GENERIC_SECRET:
 	case PKCS11_CKK_MD5_HMAC:
