@@ -576,6 +576,10 @@ static enum pkcs11_rc create_symm_key_attributes(struct obj_attrs **out,
 	case PKCS11_CKK_SHA256_HMAC:
 	case PKCS11_CKK_SHA384_HMAC:
 	case PKCS11_CKK_SHA512_HMAC:
+	case PKCS11_CKK_SHA3_224_HMAC:
+	case PKCS11_CKK_SHA3_256_HMAC:
+	case PKCS11_CKK_SHA3_384_HMAC:
+	case PKCS11_CKK_SHA3_512_HMAC:
 	case PKCS11_CKK_SHA224_HMAC:
 		break;
 	default:
@@ -1129,6 +1133,10 @@ sanitize_symm_key_attributes(struct obj_attrs **temp,
 	case PKCS11_CKK_SHA256_HMAC:
 	case PKCS11_CKK_SHA384_HMAC:
 	case PKCS11_CKK_SHA512_HMAC:
+	case PKCS11_CKK_SHA3_224_HMAC:
+	case PKCS11_CKK_SHA3_256_HMAC:
+	case PKCS11_CKK_SHA3_384_HMAC:
+	case PKCS11_CKK_SHA3_512_HMAC:
 	case PKCS11_CKK_SHA224_HMAC:
 		switch (function) {
 		case PKCS11_FUNCTION_IMPORT:
@@ -1813,6 +1821,18 @@ static void get_key_min_max_sizes(enum pkcs11_key_type key_type,
 	case PKCS11_CKK_SHA512_HMAC:
 		mechanism = PKCS11_CKM_SHA512_HMAC;
 		break;
+	case PKCS11_CKK_SHA3_224_HMAC:
+		mechanism = PKCS11_CKM_SHA3_224_HMAC;
+		break;
+	case PKCS11_CKK_SHA3_256_HMAC:
+		mechanism = PKCS11_CKM_SHA3_256_HMAC;
+		break;
+	case PKCS11_CKK_SHA3_384_HMAC:
+		mechanism = PKCS11_CKM_SHA3_384_HMAC;
+		break;
+	case PKCS11_CKK_SHA3_512_HMAC:
+		mechanism = PKCS11_CKM_SHA3_512_HMAC;
+		break;
 	case PKCS11_CKK_EC:
 		mechanism = PKCS11_CKM_EC_KEY_PAIR_GEN;
 		break;
@@ -1887,6 +1907,10 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 		case PKCS11_CKK_SHA256_HMAC:
 		case PKCS11_CKK_SHA384_HMAC:
 		case PKCS11_CKK_SHA512_HMAC:
+		case PKCS11_CKK_SHA3_224_HMAC:
+		case PKCS11_CKK_SHA3_256_HMAC:
+		case PKCS11_CKK_SHA3_384_HMAC:
+		case PKCS11_CKK_SHA3_512_HMAC:
 			break;
 		default:
 			return PKCS11_CKR_TEMPLATE_INCONSISTENT;
@@ -2092,12 +2116,20 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
 	case PKCS11_CKM_SHA256_HMAC:
 	case PKCS11_CKM_SHA384_HMAC:
 	case PKCS11_CKM_SHA512_HMAC:
+	case PKCS11_CKM_SHA3_224_HMAC:
+	case PKCS11_CKM_SHA3_256_HMAC:
+	case PKCS11_CKM_SHA3_384_HMAC:
+	case PKCS11_CKM_SHA3_512_HMAC:
 	case PKCS11_CKM_MD5_HMAC_GENERAL:
 	case PKCS11_CKM_SHA_1_HMAC_GENERAL:
 	case PKCS11_CKM_SHA224_HMAC_GENERAL:
 	case PKCS11_CKM_SHA256_HMAC_GENERAL:
 	case PKCS11_CKM_SHA384_HMAC_GENERAL:
 	case PKCS11_CKM_SHA512_HMAC_GENERAL:
+	case PKCS11_CKM_SHA3_224_HMAC_GENERAL:
+	case PKCS11_CKM_SHA3_256_HMAC_GENERAL:
+	case PKCS11_CKM_SHA3_384_HMAC_GENERAL:
+	case PKCS11_CKM_SHA3_512_HMAC_GENERAL:
 		if (key_class != PKCS11_CKO_SECRET_KEY)
 			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
 
@@ -2133,6 +2165,26 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
 		case PKCS11_CKM_SHA512_HMAC:
 		case PKCS11_CKM_SHA512_HMAC_GENERAL:
 			if (key_type == PKCS11_CKK_SHA512_HMAC)
+				break;
+			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
+		case PKCS11_CKM_SHA3_224_HMAC:
+		case PKCS11_CKM_SHA3_224_HMAC_GENERAL:
+			if (key_type == PKCS11_CKK_SHA3_224_HMAC)
+				break;
+			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
+		case PKCS11_CKM_SHA3_256_HMAC:
+		case PKCS11_CKM_SHA3_256_HMAC_GENERAL:
+			if (key_type == PKCS11_CKK_SHA3_256_HMAC)
+				break;
+			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
+		case PKCS11_CKM_SHA3_384_HMAC:
+		case PKCS11_CKM_SHA3_384_HMAC_GENERAL:
+			if (key_type == PKCS11_CKK_SHA3_384_HMAC)
+				break;
+			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
+		case PKCS11_CKM_SHA3_512_HMAC:
+		case PKCS11_CKM_SHA3_512_HMAC_GENERAL:
+			if (key_type == PKCS11_CKK_SHA3_512_HMAC)
 				break;
 			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
 		default:
@@ -3128,6 +3180,10 @@ enum pkcs11_rc set_check_value_attr(struct obj_attrs **head)
 		case PKCS11_CKK_SHA256_HMAC:
 		case PKCS11_CKK_SHA384_HMAC:
 		case PKCS11_CKK_SHA512_HMAC:
+		case PKCS11_CKK_SHA3_224_HMAC:
+		case PKCS11_CKK_SHA3_256_HMAC:
+		case PKCS11_CKK_SHA3_384_HMAC:
+		case PKCS11_CKK_SHA3_512_HMAC:
 		case PKCS11_CKK_SHA224_HMAC:
 			rc = compute_check_value_with_sha1(val, val_len, kcv);
 			break;
