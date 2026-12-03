@@ -1255,7 +1255,7 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 		switch (mecha) {
 		case PKCS11_CKM_EC_EDWARDS_KEY_PAIR_GEN:
 			class = template_class;
-			type = PKCS11_CKK_EDDSA;
+			type = PKCS11_CKK_EC_EDWARDS;
 			break;
 		case PKCS11_CKM_EC_KEY_PAIR_GEN:
 			class = template_class;
@@ -1815,9 +1815,6 @@ static void get_key_min_max_sizes(enum pkcs11_key_type key_type,
 		break;
 	case PKCS11_CKK_EC:
 		mechanism = PKCS11_CKM_EC_KEY_PAIR_GEN;
-		break;
-	case PKCS11_CKK_EDDSA:
-		mechanism = PKCS11_CKM_EC_EDWARDS_KEY_PAIR_GEN;
 		break;
 	case PKCS11_CKK_RSA:
 		mechanism = PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN;
