@@ -570,6 +570,7 @@ static enum pkcs11_rc create_symm_key_attributes(struct obj_attrs **out,
 	case PKCS11_CKK_GENERIC_SECRET:
 	case PKCS11_CKK_AES:
 	case PKCS11_CKK_CHACHA20:
+	case PKCS11_CKK_AES_XTS:
 	case PKCS11_CKK_POLY1305:
 	case PKCS11_CKK_MD5_HMAC:
 	case PKCS11_CKK_SHA_1_HMAC:
@@ -1127,6 +1128,7 @@ sanitize_symm_key_attributes(struct obj_attrs **temp,
 	case PKCS11_CKK_GENERIC_SECRET:
 	case PKCS11_CKK_AES:
 	case PKCS11_CKK_CHACHA20:
+	case PKCS11_CKK_AES_XTS:
 	case PKCS11_CKK_POLY1305:
 	case PKCS11_CKK_MD5_HMAC:
 	case PKCS11_CKK_SHA_1_HMAC:
@@ -1243,6 +1245,10 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 		case PKCS11_CKM_CHACHA20_KEY_GEN:
 			class = PKCS11_CKO_SECRET_KEY;
 			type = PKCS11_CKK_CHACHA20;
+			break;
+		case PKCS11_CKM_AES_XTS_KEY_GEN:
+			class = PKCS11_CKO_SECRET_KEY;
+			type = PKCS11_CKK_AES_XTS;
 			break;
 		case PKCS11_CKM_POLY1305_KEY_GEN:
 			class = PKCS11_CKO_SECRET_KEY;
@@ -1362,6 +1368,13 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 	case PKCS11_CKM_CHACHA20_KEY_GEN:
 		if (get_class(temp) != PKCS11_CKO_SECRET_KEY ||
 		    get_key_type(temp) != PKCS11_CKK_CHACHA20) {
+			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
+			goto out;
+		}
+		break;
+	case PKCS11_CKM_AES_XTS_KEY_GEN:
+		if (get_class(temp) != PKCS11_CKO_SECRET_KEY ||
+		    get_key_type(temp) != PKCS11_CKK_AES_XTS) {
 			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
 			goto out;
 		}
@@ -1740,6 +1753,7 @@ check_created_attrs_against_processing(uint32_t proc_id,
 		break;
 	case PKCS11_CKM_GENERIC_SECRET_KEY_GEN:
 	case PKCS11_CKM_AES_KEY_GEN:
+	case PKCS11_CKM_AES_XTS_KEY_GEN:
 	case PKCS11_CKM_CHACHA20_KEY_GEN:
 	case PKCS11_CKM_POLY1305_KEY_GEN:
 	case PKCS11_CKM_EC_EDWARDS_KEY_PAIR_GEN:
@@ -1761,6 +1775,9 @@ check_created_attrs_against_processing(uint32_t proc_id,
 		break;
 	case PKCS11_CKM_CHACHA20_KEY_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_CHACHA20);
+		break;
+	case PKCS11_CKM_AES_XTS_KEY_GEN:
+		assert(get_key_type(head) == PKCS11_CKK_AES_XTS);
 		break;
 	case PKCS11_CKM_POLY1305_KEY_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_POLY1305);
@@ -1799,6 +1816,9 @@ static void get_key_min_max_sizes(enum pkcs11_key_type key_type,
 		break;
 	case PKCS11_CKK_CHACHA20:
 		mechanism = PKCS11_CKM_CHACHA20_KEY_GEN;
+		break;
+	case PKCS11_CKK_AES_XTS:
+		mechanism = PKCS11_CKM_AES_XTS_KEY_GEN;
 		break;
 	case PKCS11_CKK_POLY1305:
 		mechanism = PKCS11_CKM_POLY1305_KEY_GEN;
@@ -1899,6 +1919,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 		switch (get_key_type(secret)) {
 		case PKCS11_CKK_AES:
 		case PKCS11_CKK_CHACHA20:
+		case PKCS11_CKK_AES_XTS:
 		case PKCS11_CKK_POLY1305:
 		case PKCS11_CKK_GENERIC_SECRET:
 		case PKCS11_CKK_MD5_HMAC:
@@ -1981,6 +2002,11 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 	    key_length != 32)
 		return PKCS11_CKR_KEY_SIZE_RANGE;
 
+	/* Two AES-128 or two AES-256 keys */
+	if (secret && get_key_type(secret) == PKCS11_CKK_AES_XTS &&
+	    key_length != 32 && key_length != 64)
+		return PKCS11_CKR_KEY_SIZE_RANGE;
+
 	return PKCS11_CKR_OK;
 }
 
@@ -2046,6 +2072,8 @@ static enum pkcs11_key_type symm_processing_key_type(uint32_t proc_id)
 		return PKCS11_CKK_CHACHA20;
 	case PKCS11_CKM_POLY1305:
 		return PKCS11_CKK_POLY1305;
+	case PKCS11_CKM_AES_XTS:
+		return PKCS11_CKK_AES_XTS;
 	default:
 		return PKCS11_CKK_AES;
 	}
@@ -2080,6 +2108,7 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
 	case PKCS11_CKM_CHACHA20:
 	case PKCS11_CKM_CHACHA20_POLY1305:
 	case PKCS11_CKM_POLY1305:
+	case PKCS11_CKM_AES_XTS:
 		if (key_class == PKCS11_CKO_SECRET_KEY &&
 		    key_type == symm_processing_key_type(proc_id))
 			break;
@@ -3173,8 +3202,12 @@ enum pkcs11_rc set_check_value_attr(struct obj_attrs **head)
 		case PKCS11_CKK_AES:
 			rc = compute_check_value_with_ecb(val, val_len, kcv);
 			break;
-		/* PKCS#11 3.2 6.58.2: SHA-1 of CKA_VALUE for ChaCha20 */
+		/*
+		 * PKCS#11 3.2 6.58.2: SHA-1 of CKA_VALUE for ChaCha20. No KCV
+		 * algorithm is given for AES-XTS: as a generic secret.
+		 */
 		case PKCS11_CKK_CHACHA20:
+		case PKCS11_CKK_AES_XTS:
 		case PKCS11_CKK_POLY1305:
 		case PKCS11_CKK_GENERIC_SECRET:
 		case PKCS11_CKK_MD5_HMAC:
