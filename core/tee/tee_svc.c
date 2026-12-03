@@ -4,6 +4,7 @@
  * Copyright (c) 2020-2022 Linaro Limited
  */
 
+#include <assert.h>
 #include <compiler.h>
 #include <kernel/chip_services.h>
 #include <kernel/pseudo_ta.h>
@@ -19,6 +20,7 @@
 #include <mm/tee_mm.h>
 #include <mm/vm.h>
 #include <stdlib_ext.h>
+#include <string.h>
 #include <tee_api_types.h>
 #include <tee/tee_cryp_utl.h>
 #include <tee/tee_svc.h>
@@ -187,6 +189,72 @@ static TEE_Result get_prop_tee_dev_id(struct ts_session *sess __unused,
 	return copy_to_user(buf, &uuid, sizeof(TEE_UUID));
 }
 
+/*
+ * gpd.tee.implementationStack (GP TEE Internal Core API v1.4, 4.7.0) is a
+ * CBOR gp_tee_pathList (4.1.5) from this TEE down to the initial root of
+ * trust. This is the minimal stack the specification allows: one
+ * gp_tee_pathItem for OP-TEE, named as gpd.tee.name, with no parent, hash
+ * or certificate, the boot firmware below it being part of the initial
+ * root of trust:
+ *
+ *   [ { 0: 0, 1: "optee-tz" } ]	(type: path, itemName)
+ */
+#define IMPL_STACK_NAME_LEN	(sizeof(tee_name) - 1)
+#define IMPL_STACK_HDR_LEN	6
+#define IMPL_STACK_LEN		(IMPL_STACK_HDR_LEN + IMPL_STACK_NAME_LEN)
+
+/* The name fits a one-byte CBOR text string header */
+static_assert(IMPL_STACK_NAME_LEN < 24);
+
+static void get_impl_stack(uint8_t stack[IMPL_STACK_LEN])
+{
+	stack[0] = 0x81;	/* array(1) */
+	stack[1] = 0xa2;	/* map(2) */
+	stack[2] = 0x00;	/* 0: type */
+	stack[3] = 0x00;	/* path */
+	stack[4] = 0x01;	/* 1: itemName */
+	stack[5] = 0x60 | IMPL_STACK_NAME_LEN;	/* text(n) */
+	memcpy(stack + IMPL_STACK_HDR_LEN, tee_name, IMPL_STACK_NAME_LEN);
+}
+
+static TEE_Result get_prop_tee_impl_stack(struct ts_session *sess __unused,
+					  void *buf, size_t *blen)
+{
+	uint8_t stack[IMPL_STACK_LEN] = { };
+
+	if (*blen < sizeof(stack)) {
+		*blen = sizeof(stack);
+		return TEE_ERROR_SHORT_BUFFER;
+	}
+	*blen = sizeof(stack);
+
+	get_impl_stack(stack);
+
+	return copy_to_user(buf, stack, sizeof(stack));
+}
+
+/* gpd.tee.implementationStackHash: SHA-256 of gpd.tee.implementationStack */
+static TEE_Result
+get_prop_tee_impl_stack_hash(struct ts_session *sess __unused, void *buf,
+			     size_t *blen)
+{
+	uint8_t stack[IMPL_STACK_LEN] = { };
+	uint8_t hash[TEE_SHA256_HASH_SIZE] = { };
+
+	if (*blen < sizeof(hash)) {
+		*blen = sizeof(hash);
+		return TEE_ERROR_SHORT_BUFFER;
+	}
+	*blen = sizeof(hash);
+
+	get_impl_stack(stack);
+	if (tee_hash_createdigest(TEE_ALG_SHA256, stack, sizeof(stack), hash,
+				  sizeof(hash)))
+		return TEE_ERROR_BAD_STATE;
+
+	return copy_to_user(buf, hash, sizeof(hash));
+}
+
 static TEE_Result
 get_prop_tee_sys_time_prot_level(struct ts_session *sess __unused,
 				 void *buf, size_t *blen)
@@ -351,6 +419,16 @@ const struct tee_props tee_propset_tee[] = {
 		.name = "gpd.tee.deviceID",
 		.prop_type = USER_TA_PROP_TYPE_UUID,
 		.get_prop_func = get_prop_tee_dev_id
+	},
+	{
+		.name = "gpd.tee.implementationStack",
+		.prop_type = USER_TA_PROP_TYPE_BINARY_BLOCK,
+		.get_prop_func = get_prop_tee_impl_stack
+	},
+	{
+		.name = "gpd.tee.implementationStackHash",
+		.prop_type = USER_TA_PROP_TYPE_BINARY_BLOCK,
+		.get_prop_func = get_prop_tee_impl_stack_hash
 	},
 	{
 		.name = "gpd.tee.systemTime.protectionLevel",
