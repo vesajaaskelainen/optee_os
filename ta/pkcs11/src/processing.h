@@ -196,6 +196,15 @@ void tee_release_gcm_operation(struct pkcs11_session *session);
 enum pkcs11_rc tee_init_gcm_operation(struct pkcs11_session *session,
 				      void *proc_params, size_t params_size);
 
+enum pkcs11_rc tee_init_ccm_operation(struct pkcs11_session *session,
+				      enum processing_func function,
+				      void *proc_params, size_t params_size);
+
+enum pkcs11_rc tee_ae_check_input(struct pkcs11_session *session,
+				  enum processing_func function, size_t size);
+
+void tee_ae_count_input(struct pkcs11_session *session, size_t size);
+
 enum pkcs11_rc
 tee_init_chacha20_operation(struct active_processing *processing,
 			    void *proc_params, size_t params_size);
