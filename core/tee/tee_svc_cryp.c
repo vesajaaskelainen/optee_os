@@ -3386,6 +3386,7 @@ static TEE_Result mldsa_parse_params(const TEE_Attribute *params,
 	bool have_ctx = false;
 	bool have_hedge = false;
 	bool have_prehash = false;
+	bool have_mu = false;
 	size_t digest_len = 0;
 	uint8_t *ctx = NULL;
 	size_t n = 0;
@@ -3440,6 +3441,14 @@ static TEE_Result mldsa_parse_params(const TEE_Attribute *params,
 			/* The message is the digest of the message */
 			if (msg_len != digest_len)
 				return TEE_ERROR_BAD_PARAMETERS;
+			break;
+		case TEE_ATTR_MLDSA_EXTERNAL_MU:
+			if (have_mu || a->content.value.a != 1 ||
+			    a->content.value.b)
+				return TEE_ERROR_BAD_PARAMETERS;
+			have_mu = true;
+			/* The message is mu, its length checked later */
+			p->external_mu = true;
 			break;
 		default:
 			return TEE_ERROR_BAD_PARAMETERS;
