@@ -3158,7 +3158,7 @@ TEE_Result TEE_EncapsulateKey(TEE_OperationHandle operation, uint32_t keySize,
 	if (res != TEE_SUCCESS &&
 	    res != TEE_ERROR_SHORT_BUFFER &&
 	    res != TEE_ERROR_INVALID_PUBLIC_KEY)
-		TEE_Panic(res);
+		return __utee_masked_panic(res);
 
 	return res;
 }
@@ -3192,7 +3192,7 @@ TEE_Result TEE_DecapsulateKey(TEE_OperationHandle operation, uint32_t keySize,
 				      (unsigned long)sessionKey);
 
 	if (res != TEE_SUCCESS && res != TEE_ERROR_CIPHERTEXT_INVALID)
-		TEE_Panic(res);
+		return __utee_masked_panic(res);
 
 	return res;
 }
