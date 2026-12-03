@@ -919,6 +919,13 @@ static enum pkcs11_rc input_data_size_is_valid(struct active_processing *proc,
 			return PKCS11_CKR_ENCRYPTED_DATA_LEN_RANGE;
 		break;
 	case PKCS11_CKM_AES_CTS:
+		/*
+		 * At least a block of data: a part of a multi-part
+		 * operation may be shorter, the total is checked at the
+		 * final step.
+		 */
+		if (step == PKCS11_FUNC_STEP_UPDATE)
+			break;
 		if (function == PKCS11_FUNCTION_ENCRYPT &&
 		    in_size < TEE_AES_BLOCK_SIZE)
 			return PKCS11_CKR_DATA_LEN_RANGE;
@@ -1113,6 +1120,11 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 		rc = input_data_size_is_valid(proc, function, step, in_size);
 		if (rc)
 			return rc;
+	} else if (proc->mecha_type == PKCS11_CKM_AES_CTS) {
+		rc = input_data_size_is_valid(proc, function, step,
+					      proc->data_size);
+		if (rc)
+			return rc;
 	}
 
 	/*
@@ -1196,6 +1208,8 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 			rc = cipher_update(proc, in_buf, in_size, out_buf,
 					   &out_size);
 			output_data = true;
+			if (!rc)
+				proc->data_size += in_size;
 			break;
 		default:
 			TEE_Panic(function);
