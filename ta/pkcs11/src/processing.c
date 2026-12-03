@@ -113,6 +113,7 @@ void release_active_processing(struct pkcs11_session *session)
 
 	switch (session->processing->mecha_type) {
 	case PKCS11_CKM_AES_GCM:
+	case PKCS11_CKM_AES_CCM:
 	case PKCS11_CKM_CHACHA20_POLY1305:
 		tee_release_gcm_operation(session);
 		break;

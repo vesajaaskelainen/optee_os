@@ -62,6 +62,7 @@ bool processing_is_tee_symm(enum pkcs11_mechanism_id proc_id)
 	case PKCS11_CKM_AES_XTS:
 	case PKCS11_CKM_AES_CTR:
 	case PKCS11_CKM_AES_GCM:
+	case PKCS11_CKM_AES_CCM:
 	case PKCS11_CKM_AES_ECB_ENCRYPT_DATA:
 	case PKCS11_CKM_AES_CBC_ENCRYPT_DATA:
 	case PKCS11_CKM_CHACHA20:
@@ -89,6 +90,7 @@ pkcs2tee_algorithm(uint32_t *tee_id, struct pkcs11_attribute_head *proc_params)
 		{ PKCS11_CKM_AES_CTS, TEE_ALG_AES_CTS },
 		{ PKCS11_CKM_AES_XTS, TEE_ALG_AES_XTS },
 		{ PKCS11_CKM_AES_GCM, TEE_ALG_AES_GCM },
+		{ PKCS11_CKM_AES_CCM, TEE_ALG_AES_CCM },
 		{ PKCS11_CKM_AES_CMAC, TEE_ALG_AES_CMAC },
 		{ PKCS11_CKM_AES_CMAC_GENERAL, TEE_ALG_AES_CMAC },
 		/* FIPS 113 CBC-MAC, the TA pads with zeros */
@@ -357,6 +359,7 @@ allocate_tee_operation(struct pkcs11_session *session,
 		return PKCS11_CKR_MECHANISM_INVALID;
 
 	if (res == TEE_SUCCESS || params->id == PKCS11_CKM_AES_GCM ||
+	    params->id == PKCS11_CKM_AES_CCM ||
 	    params->id == PKCS11_CKM_CHACHA20_POLY1305) {
 		/*
 		 * Allocate a 2nd operation handler to save the operation state
@@ -814,6 +817,7 @@ static enum pkcs11_rc aes_mac_final(struct active_processing *proc,
 
 static enum pkcs11_rc
 init_tee_operation(struct pkcs11_session *session,
+		   enum processing_func function,
 		   struct pkcs11_attribute_head *proc_params)
 {
 	enum pkcs11_rc rc = PKCS11_CKR_GENERAL_ERROR;
@@ -902,6 +906,11 @@ init_tee_operation(struct pkcs11_session *session,
 					    proc_params->data,
 					    proc_params->size);
 		break;
+	case PKCS11_CKM_AES_CCM:
+		rc = tee_init_ccm_operation(session, function,
+					    proc_params->data,
+					    proc_params->size);
+		break;
 	case PKCS11_CKM_CHACHA20:
 		rc = tee_init_chacha20_operation(session->processing,
 						 proc_params->data,
@@ -941,7 +950,7 @@ enum pkcs11_rc init_symm_operation(struct pkcs11_session *session,
 	if (rc)
 		return rc;
 
-	rc = init_tee_operation(session, proc_params);
+	rc = init_tee_operation(session, function, proc_params);
 	if (!rc)
 		session->processing->mecha_type = proc_params->id;
 
@@ -1279,12 +1288,17 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 		}
 		break;
 	case PKCS11_CKM_AES_GCM:
+	case PKCS11_CKM_AES_CCM:
 	case PKCS11_CKM_CHACHA20_POLY1305:
 		if (step == PKCS11_FUNC_STEP_FINAL)
 			break;
 
 		switch (function) {
 		case PKCS11_FUNCTION_ENCRYPT:
+			rc = tee_ae_check_input(session, function, in_size);
+			if (rc)
+				return rc;
+
 			res = TEE_AEUpdate(proc->tee_op_handle,
 					   in_buf, in_size, out_buf, &out_size);
 
@@ -1292,10 +1306,18 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 			rc = tee2pkcs_error(res);
 			if (rc && rc != PKCS11_CKR_BUFFER_TOO_SMALL)
 				return rc;
+			if (!rc)
+				tee_ae_count_input(session, in_size);
 			if (step == PKCS11_FUNC_STEP_ONESHOT) {
 				if (rc == PKCS11_CKR_BUFFER_TOO_SMALL) {
-					/* Return output data size incl. tag*/
-					out_size += 16;
+					/*
+					 * The ciphertext is as long as the
+					 * data, the tag follows. The update
+					 * may report less, as a block mode
+					 * holds back a partial block.
+					 */
+					out_size = in_size +
+						   tee_ae_tag_size(session);
 					goto out;
 				}
 				out_buf = (char *)out_buf + out_size;
@@ -1468,6 +1490,7 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 		}
 		break;
 	case PKCS11_CKM_AES_GCM:
+	case PKCS11_CKM_AES_CCM:
 	case PKCS11_CKM_CHACHA20_POLY1305:
 		switch (function) {
 		case PKCS11_FUNCTION_ENCRYPT:
