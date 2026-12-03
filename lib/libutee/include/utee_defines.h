@@ -168,6 +168,10 @@ static inline uint32_t __tee_alg_get_key_type(uint32_t algo, bool with_priv)
 {
 	uint32_t key_type = 0xA0000000 |  TEE_ALG_GET_MAIN_ALG(algo);
 
+	/* Not derived from the identifier, see GP v1.4 Table 6-4a */
+	if (algo == TEE_ALG_HKDF)
+		return TEE_TYPE_HKDF;
+
 	if (with_priv)
 		key_type |= 0x01000000;
 
