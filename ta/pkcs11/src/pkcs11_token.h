@@ -153,6 +153,9 @@ struct active_processing {
 	TEE_OperationHandle tee_op_handle2;
 	uint32_t tee_hash_algo;
 	void *extra_ctx;
+	bool verify_signature;
+	void *signature;
+	uint32_t signature_size;
 };
 
 /*
