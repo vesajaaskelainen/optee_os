@@ -345,6 +345,17 @@ static enum pkcs11_rc load_tee_key(struct pkcs11_session *session,
 	uint32_t max_key_size = 0;
 	uint32_t min_key_size = 0;
 
+	/*
+	 * The TEE key of a generic secret depends on the mechanism: its key
+	 * type, and its value, hashed when the key is too long. Load it for
+	 * each operation, the operation keeps its own copy.
+	 */
+	if (obj->key_handle != TEE_HANDLE_NULL &&
+	    get_key_type(obj->attributes) == PKCS11_CKK_GENERIC_SECRET) {
+		TEE_FreeTransientObject(obj->key_handle);
+		obj->key_handle = TEE_HANDLE_NULL;
+	}
+
 	if (obj->key_handle != TEE_HANDLE_NULL) {
 		/* Key was already loaded and fits current need */
 		goto key_ready;
