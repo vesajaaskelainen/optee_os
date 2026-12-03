@@ -49,6 +49,24 @@ TEE_Result __utee_ps_result(TEE_Result res)
 	return res;
 }
 
+TEE_Result __utee_masked_panic(TEE_Result res)
+{
+	if (__utee_panics_masked) {
+		switch (res) {
+		case TEE_ERROR_BAD_PARAMETERS:
+			return TEE_PANIC_BAD_PARAMETERS;
+		case TEE_ERROR_NOT_SUPPORTED:
+			return TEE_PANIC_INVALID_ALG;
+		default:
+			break;
+		}
+	}
+
+	TEE_Panic(res);
+	/* Not reached */
+	return res;
+}
+
 static void check_res(const char *msg __maybe_unused, TEE_Result res)
 {
 	if (res) {

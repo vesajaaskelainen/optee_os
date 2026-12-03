@@ -54,4 +54,13 @@ extern bool __utee_panics_masked;
  */
 TEE_Result __utee_ps_result(TEE_Result res);
 
+/*
+ * Error @res from the core in a TEE_Result function whose table gives
+ * TEE_PANIC_* codes for Panics masked (GP v1.4 4.8.2): with Panics masked,
+ * the conditions the core reports distinctly are returned as their
+ * TEE_PANIC_* code (an illegal parameter, an unsupported algorithm); any
+ * other error is a Panic, masked or not.
+ */
+TEE_Result __utee_masked_panic(TEE_Result res);
+
 #endif /*TEE_API_PRIVATE*/

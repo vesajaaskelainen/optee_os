@@ -2698,9 +2698,14 @@ TEE_Result TEE_AsymmetricEncrypt(TEE_OperationHandle operation,
 				  srcLen, destData, &dl);
 	*destLen = dl;
 
+	/*
+	 * TEE_ERROR_BAD_PARAMETERS is returned unmasked too, as OP-TEE always
+	 * did; masked it is TEE_PANIC_BAD_PARAMETERS
+	 */
+	if (res == TEE_ERROR_BAD_PARAMETERS)
+		return __utee_panics_masked ? TEE_PANIC_BAD_PARAMETERS : res;
 	if (res != TEE_SUCCESS &&
 	    res != TEE_ERROR_SHORT_BUFFER &&
-	    res != TEE_ERROR_BAD_PARAMETERS &&
 	    res != TEE_ERROR_CIPHERTEXT_INVALID &&
 	    res != TEE_ERROR_NOT_SUPPORTED)
 		TEE_Panic(res);
@@ -2774,9 +2779,14 @@ TEE_Result TEE_AsymmetricDecrypt(TEE_OperationHandle operation,
 				  srcLen, destData, &dl);
 	*destLen = dl;
 
+	/*
+	 * TEE_ERROR_BAD_PARAMETERS is returned unmasked too, as OP-TEE always
+	 * did; masked it is TEE_PANIC_BAD_PARAMETERS
+	 */
+	if (res == TEE_ERROR_BAD_PARAMETERS)
+		return __utee_panics_masked ? TEE_PANIC_BAD_PARAMETERS : res;
 	if (res != TEE_SUCCESS &&
 	    res != TEE_ERROR_SHORT_BUFFER &&
-	    res != TEE_ERROR_BAD_PARAMETERS &&
 	    res != TEE_ERROR_CIPHERTEXT_INVALID &&
 	    res != TEE_ERROR_NOT_SUPPORTED)
 		TEE_Panic(res);
@@ -2852,7 +2862,7 @@ TEE_Result TEE_AsymmetricSignDigest(TEE_OperationHandle operation,
 	*signatureLen = sl;
 
 	if (res != TEE_SUCCESS && res != TEE_ERROR_SHORT_BUFFER)
-		TEE_Panic(res);
+		return __utee_masked_panic(res);
 
 	return res;
 }
@@ -2924,7 +2934,7 @@ TEE_Result TEE_AsymmetricVerifyDigest(TEE_OperationHandle operation,
 				 digestLen, signature, signatureLen);
 
 	if (res != TEE_SUCCESS && res != TEE_ERROR_SIGNATURE_INVALID)
-		TEE_Panic(res);
+		return __utee_masked_panic(res);
 
 	return res;
 }
