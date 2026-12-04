@@ -1284,8 +1284,12 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 	 * The derivation mechanisms create secret keys, a class the
 	 * template need not give (PKCS#11 3.2 section 6.62.3 for HKDF)
 	 */
-	if (function == PKCS11_FUNCTION_DERIVE)
-		class = PKCS11_CKO_SECRET_KEY;
+	if (function == PKCS11_FUNCTION_DERIVE) {
+		if (mecha == PKCS11_CKM_HKDF_DATA)
+			class = PKCS11_CKO_DATA;
+		else
+			class = PKCS11_CKO_SECRET_KEY;
+	}
 
 	/*
 	 * For PKCS11_FUNCTION_GENERATE_PAIR, find the class and type
@@ -1479,10 +1483,12 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 	/*
 	 * A derivation creates a secret key. A data object would hold the
 	 * derived value with neither CKA_SENSITIVE nor CKA_EXTRACTABLE, out
-	 * of what the base key and its CKA_DERIVE_TEMPLATE allow.
+	 * of what the base key and its CKA_DERIVE_TEMPLATE allow: only
+	 * CKM_HKDF_DATA creates one, under its own conditions.
 	 */
 	if (function == PKCS11_FUNCTION_DERIVE &&
-	    get_class(temp) != PKCS11_CKO_SECRET_KEY) {
+	    get_class(temp) != (mecha == PKCS11_CKM_HKDF_DATA ?
+				PKCS11_CKO_DATA : PKCS11_CKO_SECRET_KEY)) {
 		rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
 		goto out;
 	}
@@ -1504,6 +1510,16 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 	switch (get_class(temp)) {
 	case PKCS11_CKO_DATA:
 		rc = create_data_attributes(&attrs, temp);
+		/* CKM_HKDF_DATA: the derived length, removed once derived */
+		if (!rc && mecha == PKCS11_CKM_HKDF_DATA) {
+			void *len = NULL;
+			uint32_t len_size = 0;
+
+			if (!get_attribute_ptr(temp, PKCS11_CKA_VALUE_LEN, &len,
+					       &len_size))
+				rc = add_attribute(&attrs, PKCS11_CKA_VALUE_LEN,
+						   len, len_size);
+		}
 		break;
 	case PKCS11_CKO_CERTIFICATE:
 		rc = create_certificate_attributes(&attrs, temp);
@@ -1815,6 +1831,7 @@ check_created_attrs_against_processing(uint32_t proc_id,
 	case PKCS11_PROCESSING_IMPORT:
 	case PKCS11_CKM_ECDH1_DERIVE:
 	case PKCS11_CKM_HKDF_DERIVE:
+	case PKCS11_CKM_HKDF_DATA:
 	case PKCS11_CKM_AES_ECB:
 	case PKCS11_CKM_AES_CBC:
 	case PKCS11_CKM_AES_CBC_PAD:
@@ -2216,6 +2233,7 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
 			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
 
 	case PKCS11_CKM_HKDF_DERIVE:
+	case PKCS11_CKM_HKDF_DATA:
 		/* PKCS#11 3.2 6.62.3: a CKK_HKDF or CKK_GENERIC_SECRET key */
 		if (key_class != PKCS11_CKO_SECRET_KEY ||
 		    (key_type != PKCS11_CKK_GENERIC_SECRET &&

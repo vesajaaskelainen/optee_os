@@ -9,6 +9,7 @@
 #include <string_ext.h>
 #include <tee_api_defines.h>
 #include <tee_internal_api.h>
+#include <util.h>
 
 #include "attributes.h"
 #include "object.h"
@@ -27,7 +28,59 @@ struct hkdf_prf {
 
 bool processing_is_tee_hkdf(enum pkcs11_mechanism_id proc_id)
 {
-	return proc_id == PKCS11_CKM_HKDF_DERIVE;
+	return proc_id == PKCS11_CKM_HKDF_DERIVE ||
+	       proc_id == PKCS11_CKM_HKDF_DATA;
+}
+
+/*
+ * The HKDF TLS Token profile (PKCS#11 3.2 profiles section 5.6) asks to
+ * accept CKM_HKDF_DATA for the "tls iv" and "tls quic iv" labels, with
+ * the 2-byte length first. Take them as written there and as TLS 1.3
+ * encodes them (RFC 8446 section 7.1, RFC 9001 section 5.1): length,
+ * label length, "tls13 " and the label, and an empty context.
+ */
+static bool hkdf_info_is_tls_iv(const uint8_t *info, size_t info_len,
+				uint32_t okm_len)
+{
+	static const char * const labels[] = { "iv", "quic iv" };
+	uint8_t expect[2 + 1 + 6 + 7 + 1] = { };
+	size_t n = 0;
+	size_t l = 0;
+
+	if (!info || info_len < 3 || okm_len > UINT16_MAX ||
+	    info[0] != okm_len >> 8 || info[1] != (okm_len & 0xff))
+		return false;
+
+	for (n = 0; n < ARRAY_SIZE(labels); n++) {
+		l = strlen(labels[n]);
+
+		/* As the profile writes it: "tls " and the label, a zero */
+		if (info_len == 2 + 4 + l + 1 &&
+		    !TEE_MemCompare(info + 2, "tls ", 4) &&
+		    !TEE_MemCompare(info + 6, labels[n], l) &&
+		    !info[info_len - 1])
+			return true;
+
+		/* As TLS 1.3 encodes it */
+		expect[0] = info[0];
+		expect[1] = info[1];
+		expect[2] = 6 + l;
+		TEE_MemMove(expect + 3, "tls13 ", 6);
+		TEE_MemMove(expect + 9, labels[n], l);
+		expect[9 + l] = 0;
+		if (info_len == 10 + l &&
+		    !TEE_MemCompare(info, expect, info_len))
+			return true;
+	}
+
+	return false;
+}
+
+/* The value of a key no one is kept from reading */
+static bool key_is_readable(struct obj_attrs *attrs)
+{
+	return !get_bool(attrs, PKCS11_CKA_SENSITIVE) &&
+	       get_bool(attrs, PKCS11_CKA_EXTRACTABLE);
 }
 
 static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
@@ -435,6 +488,20 @@ enum pkcs11_rc derive_key_by_hkdf(struct pkcs11_session *session,
 		goto out;
 	}
 
+	/*
+	 * CKM_HKDF_DATA gives a data object anyone can read: only TLS IVs,
+	 * as the HKDF TLS Token profile asks, or what the base key and the
+	 * salt key would let anyone read anyway.
+	 */
+	if (proc_params->id == PKCS11_CKM_HKDF_DATA &&
+	    !(expand == PKCS11_TRUE && extract != PKCS11_TRUE &&
+	      hkdf_info_is_tls_iv(info, info_len, out_byte_size)) &&
+	    (!key_is_readable(parent->attributes) ||
+	     (salt_obj && !key_is_readable(salt_obj->attributes)))) {
+		rc = PKCS11_CKR_MECHANISM_PARAM_INVALID;
+		goto out;
+	}
+
 	okm = TEE_Malloc(out_byte_size, 0);
 	if (!okm) {
 		rc = PKCS11_CKR_DEVICE_MEMORY;
@@ -473,6 +540,9 @@ enum pkcs11_rc derive_key_by_hkdf(struct pkcs11_session *session,
 	}
 
 	rc = add_attribute(head, PKCS11_CKA_VALUE, okm, out_byte_size);
+	/* A data object has no CKA_VALUE_LEN, the template gave it */
+	if (!rc && proc_params->id == PKCS11_CKM_HKDF_DATA)
+		rc = remove_attribute(head, PKCS11_CKA_VALUE_LEN);
 
 out:
 	memzero_explicit(prk, sizeof(prk));
