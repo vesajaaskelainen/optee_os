@@ -19,6 +19,7 @@
 #include "pkcs11_token.h"
 #include "processing.h"
 #include "processing_pbkdf2.h"
+#include "processing_x25519.h"
 #include "serializer.h"
 
 static enum pkcs11_rc get_ready_session(struct pkcs11_session *session)
@@ -181,6 +182,13 @@ size_t get_object_key_bit_size(struct pkcs11_object *obj)
 			return 0;
 
 		return a_size * 8;
+	case PKCS11_CKK_EC_MONTGOMERY:
+		if (get_attribute_ptr(attrs, PKCS11_CKA_EC_PARAMS,
+				      &a_ptr, &a_size) || !a_ptr ||
+		    !ec_params_is_curve25519(a_ptr, a_size))
+			return 0;
+
+		return X25519_KEY_BITS;
 	default:
 		TEE_Panic(0);
 		return 0;
@@ -556,6 +564,9 @@ enum pkcs11_rc entry_generate_key_pair(struct pkcs11_client *client,
 		break;
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 		rc = generate_ec_keys(proc_params, &pub_head, &priv_head);
+		break;
+	case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
+		rc = generate_x25519_keys(proc_params, &pub_head, &priv_head);
 		break;
 	case PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN:
 		rc = generate_rsa_keys(proc_params, &pub_head, &priv_head);

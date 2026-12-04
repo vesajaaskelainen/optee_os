@@ -14,6 +14,7 @@ srcs-y += processing_ec.c
 srcs-y += processing_pbkdf2.c
 srcs-y += processing_rsa.c
 srcs-y += processing_symm.c
+srcs-y += processing_x25519.c
 srcs-y += sanitize_object.c
 srcs-y += serializer.c
 srcs-y += token_capabilities.c
