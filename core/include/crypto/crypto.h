@@ -184,6 +184,19 @@ struct ed25519_public_key {
 	uint32_t curve;
 };
 
+/* Ed448 keys are octet strings of ED448_KEY_SIZE_BYTES, RFC 8032 5.2 */
+#define ED448_KEY_SIZE_BYTES	57
+#define ED448_SIGNATURE_SIZE	114
+
+struct ed448_keypair {
+	uint8_t *priv;
+	uint8_t *pub;
+};
+
+struct ed448_public_key {
+	uint8_t *pub;
+};
+
 /*
  * Key allocation functions
  * Allocate the bignum's inside a key structure.
@@ -217,6 +230,10 @@ TEE_Result crypto_acipher_alloc_ed25519_keypair(struct ed25519_keypair *s,
 TEE_Result
 crypto_acipher_alloc_ed25519_public_key(struct ed25519_public_key *key,
 					size_t key_size);
+TEE_Result crypto_acipher_alloc_ed448_keypair(struct ed448_keypair *key,
+					      size_t key_size_bits);
+TEE_Result crypto_acipher_alloc_ed448_public_key(struct ed448_public_key *key,
+						 size_t key_size_bits);
 
 /*
  * Key generation functions
@@ -232,6 +249,24 @@ TEE_Result crypto_acipher_gen_x448_key(struct montgomery_keypair *key,
 				       size_t key_size);
 TEE_Result crypto_acipher_gen_ed25519_key(struct ed25519_keypair *key,
 					  size_t key_size);
+TEE_Result crypto_acipher_gen_ed448_key(struct ed448_keypair *key,
+					size_t key_size_bits);
+
+/*
+ * Ed448 with the context @ctx of @ctx_len bytes, at most 255, or Ed448ph
+ * when @ph_flag is true: @msg is then the message to hash with SHAKE256,
+ * not a hash of it. A signature is ED448_SIGNATURE_SIZE bytes.
+ */
+TEE_Result crypto_acipher_ed448_sign(const struct ed448_keypair *key,
+				     bool ph_flag, const uint8_t *ctx,
+				     size_t ctx_len, const uint8_t *msg,
+				     size_t msg_len, uint8_t *sig,
+				     size_t *sig_len);
+TEE_Result crypto_acipher_ed448_verify(const struct ed448_public_key *key,
+				       bool ph_flag, const uint8_t *ctx,
+				       size_t ctx_len, const uint8_t *msg,
+				       size_t msg_len, const uint8_t *sig,
+				       size_t sig_len);
 TEE_Result crypto_acipher_ed25519_sign(struct ed25519_keypair *key,
 				       const uint8_t *msg, size_t msg_len,
 				       uint8_t *sig, size_t *sig_len);

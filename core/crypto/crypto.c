@@ -961,6 +961,53 @@ crypto_acipher_ed25519ctx_verify(struct ed25519_public_key *key __unused,
 }
 #endif
 
+#if !defined(CFG_CRYPTO_ED448)
+TEE_Result crypto_acipher_alloc_ed448_keypair(struct ed448_keypair *key
+						__unused,
+					      size_t key_size_bits __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_acipher_alloc_ed448_public_key(struct ed448_public_key *key __unused,
+				      size_t key_size_bits __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result crypto_acipher_gen_ed448_key(struct ed448_keypair *key __unused,
+					size_t key_size_bits __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result crypto_acipher_ed448_sign(const struct ed448_keypair *key __unused,
+				     bool ph_flag __unused,
+				     const uint8_t *ctx __unused,
+				     size_t ctx_len __unused,
+				     const uint8_t *msg __unused,
+				     size_t msg_len __unused,
+				     uint8_t *sig __unused,
+				     size_t *sig_len __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_acipher_ed448_verify(const struct ed448_public_key *key __unused,
+			    bool ph_flag __unused,
+			    const uint8_t *ctx __unused,
+			    size_t ctx_len __unused,
+			    const uint8_t *msg __unused,
+			    size_t msg_len __unused,
+			    const uint8_t *sig __unused,
+			    size_t sig_len __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+#endif
+
 __weak TEE_Result crypto_storage_obj_del(struct tee_obj *obj __unused)
 {
 	return TEE_ERROR_NOT_IMPLEMENTED;
