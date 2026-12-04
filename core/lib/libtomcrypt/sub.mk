@@ -388,3 +388,10 @@ srcs-$(_CFG_CORE_LTC_X25519) += src/pk/x25519/x25519_export.c
 srcs-$(_CFG_CORE_LTC_X25519) += src/pk/x25519/x25519_import.c
 srcs-$(_CFG_CORE_LTC_X25519) += src/pk/x25519/x25519_make_key.c
 srcs-$(_CFG_CORE_LTC_X25519) += src/pk/x25519/x25519_shared_secret.c
+
+cppflags-lib-$(_CFG_CORE_LTC_EC448) += -DLTC_CURVE448
+srcs-$(_CFG_CORE_LTC_EC448) += src/pk/ec448/ec448_common.c
+
+srcs-$(_CFG_CORE_LTC_X448) += x448.c
+srcs-$(_CFG_CORE_LTC_X448) += src/pk/x448/x448_make_key.c
+srcs-$(_CFG_CORE_LTC_X448) += src/pk/x448/x448_shared_secret.c
