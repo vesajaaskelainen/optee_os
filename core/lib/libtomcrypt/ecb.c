@@ -18,7 +18,7 @@ struct ltc_ecb_ctx {
 	int cipher_idx;
 	bool des3;
 	int (*update)(const unsigned char *src, unsigned char *dst,
-		      unsigned long len, symmetric_ECB *ecb);
+		      unsigned long len, const symmetric_ECB *ecb);
 	symmetric_ECB state;
 };
 

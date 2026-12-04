@@ -26,6 +26,12 @@
  * - TEE_ERROR_NOT_SUPPORTED in case algo is not supported by LTC
  * Return -1 in case of error
  */
+/*
+ * The PRNG state of the RSA operations that need randomness. LibTomCrypt
+ * requires one, but the "prng_crypto" PRNG does not use it.
+ */
+static prng_state prng_state_ignored;
+
 static TEE_Result tee_algo_to_ltc_hashindex(uint32_t algo, int *ltc_hashindex)
 {
 	switch (algo) {
@@ -189,7 +195,7 @@ TEE_Result sw_crypto_acipher_gen_rsa_key(struct rsa_keypair *key,
 				    key_size / 8, key->e, &ltc_tmp_key);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_PARAMETERS;
-	} else if ((size_t)mp_count_bits(ltc_tmp_key.N) != key_size) {
+	} else if ((size_t)ltc_mp_count_bits(ltc_tmp_key.N) != key_size) {
 		rsa_free(&ltc_tmp_key);
 		res = TEE_ERROR_BAD_PARAMETERS;
 	} else {
@@ -341,6 +347,7 @@ TEE_Result sw_crypto_acipher_rsaes_decrypt(uint32_t algo,
 					   size_t src_len, uint8_t *dst,
 					   size_t *dst_len)
 {
+	ltc_rsa_op_parameters op_params = { };
 	TEE_Result res = TEE_SUCCESS;
 	void *buf = NULL;
 	unsigned long blen;
@@ -398,9 +405,12 @@ TEE_Result sw_crypto_acipher_rsaes_decrypt(uint32_t algo,
 		goto out;
 	}
 
-	ltc_res = rsa_decrypt_key_ex(src, src_len, buf, &blen,
-				     ((label_len == 0) ? 0 : label), label_len,
-				     ltc_mgfindex, ltc_hashindex, ltc_rsa_algo,
+	op_params.padding = ltc_rsa_algo;
+	op_params.params.hash_idx = ltc_hashindex;
+	op_params.params.mgf1_hash_idx = ltc_mgfindex;
+	op_params.u.crypt.lparam = label_len ? label : NULL;
+	op_params.u.crypt.lparamlen = label_len;
+	ltc_res = rsa_decrypt_key_v2(src, src_len, buf, &blen, &op_params,
 				     &ltc_stat, &ltc_key);
 	switch (ltc_res) {
 	case CRYPT_PK_INVALID_PADDING:
@@ -460,6 +470,7 @@ TEE_Result sw_crypto_acipher_rsaes_encrypt(uint32_t algo,
 					   size_t src_len, uint8_t *dst,
 					   size_t *dst_len)
 {
+	ltc_rsa_op_parameters op_params = { };
 	TEE_Result res;
 	uint32_t mod_size;
 	int ltc_hashindex, ltc_mgfindex, ltc_res, ltc_rsa_algo;
@@ -495,10 +506,15 @@ TEE_Result sw_crypto_acipher_rsaes_encrypt(uint32_t algo,
 	else
 		ltc_rsa_algo = LTC_PKCS_1_OAEP;
 
-	ltc_res = rsa_encrypt_key_ex(src, src_len, dst,
-				     (unsigned long *)(dst_len), label,
-				     label_len, NULL, find_prng("prng_crypto"),
-				     ltc_mgfindex, ltc_hashindex, ltc_rsa_algo,
+	op_params.padding = ltc_rsa_algo;
+	op_params.params.hash_idx = ltc_hashindex;
+	op_params.params.mgf1_hash_idx = ltc_mgfindex;
+	op_params.u.crypt.lparam = label;
+	op_params.u.crypt.lparamlen = label_len;
+	op_params.prng = &prng_state_ignored;
+	op_params.wprng = find_prng("prng_crypto");
+	ltc_res = rsa_encrypt_key_v2(src, src_len, dst,
+				     (unsigned long *)(dst_len), &op_params,
 				     &ltc_key);
 	switch (ltc_res) {
 	case CRYPT_PK_INVALID_PADDING:
@@ -531,6 +547,7 @@ TEE_Result sw_crypto_acipher_rsassa_sign(uint32_t algo, struct rsa_keypair *key,
 					 size_t msg_len, uint8_t *sig,
 					 size_t *sig_len)
 {
+	ltc_rsa_op_parameters op_params = { };
 	TEE_Result res;
 	size_t hash_size, mod_size;
 	int ltc_res, ltc_rsa_algo, ltc_hashindex;
@@ -602,9 +619,16 @@ TEE_Result sw_crypto_acipher_rsassa_sign(uint32_t algo, struct rsa_keypair *key,
 
 	ltc_sig_len = mod_size;
 
-	ltc_res = rsa_sign_hash_ex(msg, msg_len, sig, &ltc_sig_len,
-				   ltc_rsa_algo, NULL, find_prng("prng_crypto"),
-				   ltc_hashindex, salt_len, &ltc_key);
+	op_params.padding = ltc_rsa_algo;
+	op_params.params.hash_idx = ltc_hashindex;
+	/* PSS: MGF1 with the hash of the signature */
+	if (ltc_rsa_algo == LTC_PKCS_1_PSS)
+		op_params.params.mgf1_hash_idx = ltc_hashindex;
+	op_params.params.saltlen = salt_len;
+	op_params.prng = &prng_state_ignored;
+	op_params.wprng = find_prng("prng_crypto");
+	ltc_res = rsa_sign_hash_v2(msg, msg_len, sig, &ltc_sig_len, &op_params,
+				   &ltc_key);
 
 	*sig_len = ltc_sig_len;
 
@@ -631,6 +655,7 @@ TEE_Result sw_crypto_acipher_rsassa_verify(uint32_t algo,
 					   size_t msg_len, const uint8_t *sig,
 					   size_t sig_len)
 {
+	ltc_rsa_op_parameters op_params = { };
 	TEE_Result res;
 	uint32_t bigint_size;
 	size_t hash_size;
@@ -698,9 +723,15 @@ TEE_Result sw_crypto_acipher_rsassa_verify(uint32_t algo,
 		goto err;
 	}
 
-	FTMN_PUSH_LINKED_CALL(&ftmn, FTMN_FUNC_HASH("rsa_verify_hash_ex"));
-	ltc_res = rsa_verify_hash_ex(sig, sig_len, msg, msg_len, ltc_rsa_algo,
-				     ltc_hashindex, salt_len, &stat, &ltc_key);
+	op_params.padding = ltc_rsa_algo;
+	op_params.params.hash_idx = ltc_hashindex;
+	/* PSS: MGF1 with the hash of the signature */
+	if (ltc_rsa_algo == LTC_PKCS_1_PSS)
+		op_params.params.mgf1_hash_idx = ltc_hashindex;
+	op_params.params.saltlen = salt_len;
+	FTMN_PUSH_LINKED_CALL(&ftmn, FTMN_FUNC_HASH("rsa_verify_hash_v2"));
+	ltc_res = rsa_verify_hash_v2(sig, sig_len, msg, msg_len, &op_params,
+				     &stat, &ltc_key);
 	res = convert_ltc_verify_status(ltc_res, stat);
 	if (res)
 		FTMN_SET_CHECK_RES_NOT_ZERO(&ftmn, FTMN_INCR0, res);

@@ -83,7 +83,7 @@ TEE_Result crypto_acipher_ed25519_sign(struct ed25519_keypair *key,
 	unsigned long siglen = 0;
 	curve25519_key private_key = {
 		.type = PK_PRIVATE,
-		.algo = LTC_OID_ED25519,
+		.pka = LTC_PKA_ED25519,
 	};
 
 	if (!key || !sig_len)
@@ -119,7 +119,7 @@ TEE_Result crypto_acipher_ed25519ctx_sign(struct ed25519_keypair *key,
 	unsigned long siglen = 0;
 	curve25519_key private_key = {
 		.type = PK_PRIVATE,
-		.algo = LTC_OID_ED25519,
+		.pka = LTC_PKA_ED25519,
 	};
 
 	if (!key || !sig_len)
@@ -158,7 +158,7 @@ TEE_Result crypto_acipher_ed25519_verify(struct ed25519_public_key *key,
 	int stat = 0;
 	curve25519_key public_key = {
 		.type = PK_PUBLIC,
-		.algo = LTC_OID_ED25519,
+		.pka = LTC_PKA_ED25519,
 	};
 
 	if (!key)
@@ -185,7 +185,7 @@ TEE_Result crypto_acipher_ed25519ctx_verify(struct ed25519_public_key *key,
 	int stat = 0;
 	curve25519_key public_key = {
 		.type = PK_PUBLIC,
-		.algo = LTC_OID_ED25519,
+		.pka = LTC_PKA_ED25519,
 	};
 
 	if (!key)

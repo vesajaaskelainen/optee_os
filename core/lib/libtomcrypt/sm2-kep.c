@@ -23,13 +23,13 @@ static TEE_Result sm2_kep_validate_public_key(const ecc_key *key)
 	const ecc_point *point = &key->pubkey;
 	int ltc_res = CRYPT_OK;
 
-	if (mp_unsigned_bin_size(point->x) > SM2_INT_SIZE_BYTES ||
-	    mp_unsigned_bin_size(point->y) > SM2_INT_SIZE_BYTES ||
-	    mp_cmp_d(point->x, 0) == LTC_MP_LT ||
-	    mp_cmp_d(point->y, 0) == LTC_MP_LT ||
-	    mp_cmp(point->x, key->dp.prime) != LTC_MP_LT ||
-	    mp_cmp(point->y, key->dp.prime) != LTC_MP_LT ||
-	    (mp_iszero(point->x) && mp_iszero(point->y)))
+	if (ltc_mp_unsigned_bin_size(point->x) > SM2_INT_SIZE_BYTES ||
+	    ltc_mp_unsigned_bin_size(point->y) > SM2_INT_SIZE_BYTES ||
+	    ltc_mp_cmp_d(point->x, 0) == LTC_MP_LT ||
+	    ltc_mp_cmp_d(point->y, 0) == LTC_MP_LT ||
+	    ltc_mp_cmp(point->x, key->dp.prime) != LTC_MP_LT ||
+	    ltc_mp_cmp(point->y, key->dp.prime) != LTC_MP_LT ||
+	    (ltc_mp_iszero(point->x) && ltc_mp_iszero(point->y)))
 		return TEE_ERROR_BAD_PARAMETERS;
 
 	ltc_res = ltc_ecc_is_point(&key->dp, point->x, point->y);
@@ -291,7 +291,7 @@ static TEE_Result sm2_kep_derive(ecc_key *my_key, ecc_key *my_eph_key,
 	int ltc_res = 0;
 	int inf = 0;
 
-	ltc_res = mp_init_multi(&x1bar, &x2bar, &tA, &h, &htA, &mu, &ma, &one,
+	ltc_res = ltc_mp_init_multi(&x1bar, &x2bar, &tA, &h, &htA, &mu, &ma, &one,
 				NULL);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_OUT_OF_MEMORY;
@@ -316,7 +316,7 @@ static TEE_Result sm2_kep_derive(ecc_key *my_key, ecc_key *my_eph_key,
 	if (res)
 		goto out;
 	tmp[SM2_INT_SIZE_BYTES / 2] |= 0x80;
-	ltc_res = mp_read_unsigned_bin(x1bar,
+	ltc_res = ltc_mp_read_unsigned_bin(x1bar,
 				       tmp + SM2_INT_SIZE_BYTES / 2,
 				       SM2_INT_SIZE_BYTES / 2);
 	if (ltc_res != CRYPT_OK) {
@@ -326,13 +326,13 @@ static TEE_Result sm2_kep_derive(ecc_key *my_key, ecc_key *my_eph_key,
 
 	/* Step A5: tA = (dA + x1bar * rA) mod n */
 
-	ltc_res = mp_mulmod(x1bar, my_eph_key->k, n, tA);
+	ltc_res = ltc_mp_mulmod(x1bar, my_eph_key->k, n, tA);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
 
-	ltc_res = mp_addmod(tA, my_key->k, n, tA);
+	ltc_res = ltc_mp_addmod(tA, my_key->k, n, tA);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
@@ -355,7 +355,7 @@ static TEE_Result sm2_kep_derive(ecc_key *my_key, ecc_key *my_eph_key,
 	if (res)
 		goto out;
 	tmp[SM2_INT_SIZE_BYTES / 2] |= 0x80;
-	ltc_res = mp_read_unsigned_bin(x2bar,
+	ltc_res = ltc_mp_read_unsigned_bin(x2bar,
 				       tmp + SM2_INT_SIZE_BYTES / 2,
 				       SM2_INT_SIZE_BYTES / 2);
 	if (ltc_res != CRYPT_OK) {
@@ -366,25 +366,25 @@ static TEE_Result sm2_kep_derive(ecc_key *my_key, ecc_key *my_eph_key,
 
 	/* Step A7: compute U = [h.tA](PB + [x2bar]RB) and check for infinity */
 
-	ltc_res = mp_montgomery_setup(peer_key->dp.prime, &mp);
+	ltc_res = ltc_mp_montgomery_setup(peer_key->dp.prime, &mp);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
 
-	ltc_res = mp_montgomery_normalization(mu, peer_key->dp.prime);
+	ltc_res = ltc_mp_montgomery_normalization(mu, peer_key->dp.prime);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
 
-	ltc_res = mp_mulmod(peer_key->dp.A, mu, peer_key->dp.prime, ma);
+	ltc_res = ltc_mp_mulmod(peer_key->dp.A, mu, peer_key->dp.prime, ma);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
 
-	ltc_res = mp_set_int(one, 1);
+	ltc_res = ltc_mp_set_int(one, 1);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
@@ -397,13 +397,13 @@ static TEE_Result sm2_kep_derive(ecc_key *my_key, ecc_key *my_eph_key,
 		goto out;
 	}
 
-	ltc_res = mp_set_int(h, peer_key->dp.cofactor);
+	ltc_res = ltc_mp_set_int(h, peer_key->dp.cofactor);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
 
-	ltc_res = mp_mul(h, tA, htA);
+	ltc_res = ltc_mp_mul(h, tA, htA);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
@@ -501,9 +501,9 @@ static TEE_Result sm2_kep_derive(ecc_key *my_key, ecc_key *my_eph_key,
 			goto out;
 	}
 out:
-	mp_montgomery_free(mp);
+	ltc_mp_montgomery_free(mp);
 	ltc_ecc_del_point(U);
-	mp_clear_multi(x1bar, x2bar, tA, h, htA, mu, ma, one, NULL);
+	ltc_mp_deinit_multi(x1bar, x2bar, tA, h, htA, mu, ma, one, NULL);
 	return res;
 }
 

@@ -37,7 +37,7 @@ TEE_Result sm2_ltc_dsa_sign(uint32_t algo, struct ecc_keypair *key,
 		return TEE_ERROR_SHORT_BUFFER;
 	}
 
-	ltc_res = mp_init_multi(&k, &e, &r, &s, &tmp, NULL);
+	ltc_res = ltc_mp_init_multi(&k, &e, &r, &s, &tmp, NULL);
 	if (ltc_res != CRYPT_OK)
 		return TEE_ERROR_OUT_OF_MEMORY;
 
@@ -77,44 +77,44 @@ A3:
 
 	/* Step A5: compute r = (e + x1) mod n */
 
-	mp_read_unsigned_bin(e, (unsigned char *)msg, msg_len);
-	ltc_res = mp_addmod(e, x1y1p->x, ltc_key.dp.order, r);
+	ltc_mp_read_unsigned_bin(e, (unsigned char *)msg, msg_len);
+	ltc_res = ltc_mp_addmod(e, x1y1p->x, ltc_key.dp.order, r);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
-	ltc_res = mp_add(r, k, tmp);
+	ltc_res = ltc_mp_add(r, k, tmp);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
-	if (mp_cmp_d(r, 0) == LTC_MP_EQ ||
-	    mp_cmp(tmp, ltc_key.dp.order) == LTC_MP_EQ)
+	if (ltc_mp_cmp_d(r, 0) == LTC_MP_EQ ||
+	    ltc_mp_cmp(tmp, ltc_key.dp.order) == LTC_MP_EQ)
 		goto A3;
 
 	/* Step A6: compute s = ((1 + dA)^-1 * (k - r*dA)) mod n */
 
-	ltc_res = mp_add_d(ltc_key.k, 1, s);
+	ltc_res = ltc_mp_add_d(ltc_key.k, 1, s);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
-	ltc_res = mp_invmod(s, ltc_key.dp.order, s);
+	ltc_res = ltc_mp_invmod(s, ltc_key.dp.order, s);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
-	ltc_res = mp_mul(r, ltc_key.k, tmp);
+	ltc_res = ltc_mp_mul(r, ltc_key.k, tmp);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
-	ltc_res = mp_sub(k, tmp, tmp);
+	ltc_res = ltc_mp_sub(k, tmp, tmp);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
-	ltc_res = mp_mulmod(s, tmp, ltc_key.dp.order, s);
+	ltc_res = ltc_mp_mulmod(s, tmp, ltc_key.dp.order, s);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
@@ -132,7 +132,7 @@ A3:
 out:
 	ecc_free(&ltc_key);
 	ltc_ecc_del_point(x1y1p);
-	mp_clear_multi(k, e, r, s, tmp, NULL);
+	ltc_mp_deinit_multi(k, e, r, s, tmp, NULL);
 	return res;
 }
 
@@ -159,13 +159,13 @@ TEE_Result sm2_ltc_dsa_verify(uint32_t algo, struct ecc_public_key *key,
 	if (sig_len != 64)
 		return TEE_ERROR_BAD_PARAMETERS;
 
-	ltc_res = mp_init_multi(&rprime, &sprime, &t, &mu, &ma, &eprime, &R,
+	ltc_res = ltc_mp_init_multi(&rprime, &sprime, &t, &mu, &ma, &eprime, &R,
 				NULL);
 	if (ltc_res != CRYPT_OK)
 		return TEE_ERROR_OUT_OF_MEMORY;
 
-	mp_read_unsigned_bin(rprime, (unsigned char *)sig, 32);
-	mp_read_unsigned_bin(sprime, (unsigned char *)sig + 32, 32);
+	ltc_mp_read_unsigned_bin(rprime, (unsigned char *)sig, 32);
+	ltc_mp_read_unsigned_bin(sprime, (unsigned char *)sig + 32, 32);
 
 	res = ecc_populate_ltc_public_key(&ltc_key, key, algo, NULL);
 	if (res)
@@ -173,16 +173,16 @@ TEE_Result sm2_ltc_dsa_verify(uint32_t algo, struct ecc_public_key *key,
 
 	/* Step B1: verify r' in [1, n - 1] */
 
-	if (mp_cmp_d(rprime, 1) == LTC_MP_LT ||
-	    mp_cmp(rprime, ltc_key.dp.order) != LTC_MP_LT) {
+	if (ltc_mp_cmp_d(rprime, 1) == LTC_MP_LT ||
+	    ltc_mp_cmp(rprime, ltc_key.dp.order) != LTC_MP_LT) {
 		res = TEE_ERROR_SIGNATURE_INVALID;
 		goto out;
 	}
 
 	/* Step B2: verify s' in [1, n - 1] */
 
-	if (mp_cmp_d(sprime, 1) == LTC_MP_LT ||
-	    mp_cmp(sprime, ltc_key.dp.order) != LTC_MP_LT) {
+	if (ltc_mp_cmp_d(sprime, 1) == LTC_MP_LT ||
+	    ltc_mp_cmp(sprime, ltc_key.dp.order) != LTC_MP_LT) {
 		res = TEE_ERROR_SIGNATURE_INVALID;
 		goto out;
 	}
@@ -194,12 +194,12 @@ TEE_Result sm2_ltc_dsa_verify(uint32_t algo, struct ecc_public_key *key,
 
 	/* Step B5: t = (r' + s') mod n and check t != 0 */
 
-	ltc_res = mp_addmod(rprime, sprime, ltc_key.dp.order, t);
+	ltc_res = ltc_mp_addmod(rprime, sprime, ltc_key.dp.order, t);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
-	if (mp_cmp_d(t, 0) == LTC_MP_EQ) {
+	if (ltc_mp_cmp_d(t, 0) == LTC_MP_EQ) {
 		res = TEE_ERROR_SIGNATURE_INVALID;
 		goto out;
 	}
@@ -211,17 +211,17 @@ TEE_Result sm2_ltc_dsa_verify(uint32_t algo, struct ecc_public_key *key,
 		res = TEE_ERROR_OUT_OF_MEMORY;
 		goto out;
 	}
-	ltc_res = mp_montgomery_setup(ltc_key.dp.prime, &mp);
+	ltc_res = ltc_mp_montgomery_setup(ltc_key.dp.prime, &mp);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
-	ltc_res = mp_montgomery_normalization(mu, ltc_key.dp.prime);
+	ltc_res = ltc_mp_montgomery_normalization(mu, ltc_key.dp.prime);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
-	ltc_res = mp_mulmod(ltc_key.dp.A, mu, ltc_key.dp.prime, ma);
+	ltc_res = ltc_mp_mulmod(ltc_key.dp.A, mu, ltc_key.dp.prime, ma);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
@@ -235,18 +235,18 @@ TEE_Result sm2_ltc_dsa_verify(uint32_t algo, struct ecc_public_key *key,
 
 	/* Step B7: compute R = (e' + x1') mod n and verify R == r' */
 
-	mp_read_unsigned_bin(eprime, (unsigned char *)msg, msg_len);
-	ltc_res = mp_addmod(eprime, x1y1p->x, ltc_key.dp.order, R);
+	ltc_mp_read_unsigned_bin(eprime, (unsigned char *)msg, msg_len);
+	ltc_res = ltc_mp_addmod(eprime, x1y1p->x, ltc_key.dp.order, R);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
-	if (mp_cmp(R, rprime) != LTC_MP_EQ)
+	if (ltc_mp_cmp(R, rprime) != LTC_MP_EQ)
 		res = TEE_ERROR_SIGNATURE_INVALID;
 out:
-	mp_montgomery_free(mp);
+	ltc_mp_montgomery_free(mp);
 	ltc_ecc_del_point(x1y1p);
 	ecc_free(&ltc_key);
-	mp_clear_multi(rprime, sprime, t, mu, ma, eprime, R, NULL);
+	ltc_mp_deinit_multi(rprime, sprime, t, mu, ma, eprime, R, NULL);
 	return res;
 }

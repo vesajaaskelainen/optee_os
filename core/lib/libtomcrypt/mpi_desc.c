@@ -84,7 +84,7 @@ static void deinit(void *a)
 	mempool_free(mbedtls_mpi_mempool, a);
 }
 
-static int neg(void *a, void *b)
+static int neg(const void *a, void *b)
 {
 	if (mbedtls_mpi_copy(b, a))
 		return CRYPT_MEM;
@@ -92,14 +92,14 @@ static int neg(void *a, void *b)
 	return CRYPT_OK;
 }
 
-static int copy(void *a, void *b)
+static int copy(const void *a, void *b)
 {
 	if (mbedtls_mpi_copy(b, a))
 		return CRYPT_MEM;
 	return CRYPT_OK;
 }
 
-static int init_copy(void **a, void *b)
+static int init_copy(void **a, const void *b)
 {
 	if (init(a) != CRYPT_OK) {
 		return CRYPT_MEM;
@@ -123,9 +123,9 @@ static int set_int(void *a, ltc_mp_digit b)
 	return CRYPT_OK;
 }
 
-static unsigned long get_int(void *a)
+static unsigned long get_int(const void *a)
 {
-	mbedtls_mpi *bn = a;
+	const mbedtls_mpi *bn = a;
 
 	if (!bn->n)
 		return 0;
@@ -133,9 +133,9 @@ static unsigned long get_int(void *a)
 	return bn->p[bn->n - 1];
 }
 
-static ltc_mp_digit get_digit(void *a, int n)
+static ltc_mp_digit get_digit(const void *a, int n)
 {
-	mbedtls_mpi *bn = a;
+	const mbedtls_mpi *bn = a;
 
 	COMPILE_TIME_ASSERT(sizeof(ltc_mp_digit) >= sizeof(mbedtls_mpi_uint));
 
@@ -145,12 +145,12 @@ static ltc_mp_digit get_digit(void *a, int n)
 	return bn->p[n];
 }
 
-static int get_digit_count(void *a)
+static int get_digit_count(const void *a)
 {
 	return ROUNDUP_DIV(mbedtls_mpi_size(a), sizeof(mbedtls_mpi_uint));
 }
 
-static int compare(void *a, void *b)
+static int compare(const void *a, const void *b)
 {
 	int ret = mbedtls_mpi_cmp_mpi(a, b);
 
@@ -163,7 +163,7 @@ static int compare(void *a, void *b)
 	return LTC_MP_EQ;
 }
 
-static int compare_d(void *a, ltc_mp_digit b)
+static int compare_d(const void *a, ltc_mp_digit b)
 {
 	unsigned long v = b;
 	unsigned int shift = 31;
@@ -186,12 +186,12 @@ static int compare_d(void *a, ltc_mp_digit b)
 	return ret;
 }
 
-static int count_bits(void *a)
+static int count_bits(const void *a)
 {
 	return mbedtls_mpi_bitlen(a);
 }
 
-static int count_lsb_bits(void *a)
+static int count_lsb_bits(const void *a)
 {
 	return mbedtls_mpi_lsb(a);
 }
@@ -221,7 +221,7 @@ static int read_radix(void *a, const char *b, int radix)
 }
 
 /* write one */
-static int write_radix(void *a, char *b, int radix)
+static int write_radix(const void *a, char *b, int radix)
 {
 	size_t ol = SIZE_MAX;
 	int res = mbedtls_mpi_write_string(a, radix, b, ol, &ol);
@@ -235,13 +235,13 @@ static int write_radix(void *a, char *b, int radix)
 }
 
 /* get size as unsigned char string */
-static unsigned long unsigned_size(void *a)
+static unsigned long unsigned_size(const void *a)
 {
 	return mbedtls_mpi_size(a);
 }
 
 /* store */
-static int unsigned_write(void *a, unsigned char *b)
+static int unsigned_write(const void *a, unsigned char *b)
 {
 	int res = mbedtls_mpi_write_binary(a, b, unsigned_size(a));
 
@@ -255,13 +255,13 @@ static int unsigned_write(void *a, unsigned char *b)
 
 TEE_Result mp_to_unsigned_bin2(void *mp, uint8_t *buf, size_t size)
 {
-	size_t mp_size = mp_unsigned_bin_size(mp);
+	size_t mp_size = ltc_mp_unsigned_bin_size(mp);
 	int ltc_res = CRYPT_OK;
 
 	if (mp_size > size)
 		return TEE_ERROR_BAD_STATE;
 
-	ltc_res = mp_to_unsigned_bin(mp, buf + size - mp_size);
+	ltc_res = ltc_mp_to_unsigned_bin(mp, buf + size - mp_size);
 	if (ltc_res == CRYPT_MEM)
 		return TEE_ERROR_OUT_OF_MEMORY;
 	if (ltc_res != CRYPT_OK)
@@ -271,7 +271,7 @@ TEE_Result mp_to_unsigned_bin2(void *mp, uint8_t *buf, size_t size)
 }
 
 /* read */
-static int unsigned_read(void *a, unsigned char *b, unsigned long len)
+static int unsigned_read(void *a, const unsigned char *b, unsigned long len)
 {
 	int res = mbedtls_mpi_read_binary(a, b, len);
 
@@ -284,7 +284,7 @@ static int unsigned_read(void *a, unsigned char *b, unsigned long len)
 }
 
 /* add */
-static int add(void *a, void *b, void *c)
+static int add(const void *a, const void *b, void *c)
 {
 	if (mbedtls_mpi_add_mpi(c, a, b))
 		return CRYPT_MEM;
@@ -292,7 +292,7 @@ static int add(void *a, void *b, void *c)
 	return CRYPT_OK;
 }
 
-static int addi(void *a, ltc_mp_digit b, void *c)
+static int addi(const void *a, ltc_mp_digit b, void *c)
 {
 	uint32_t b32 = b;
 
@@ -306,7 +306,7 @@ static int addi(void *a, ltc_mp_digit b, void *c)
 }
 
 /* sub */
-static int sub(void *a, void *b, void *c)
+static int sub(const void *a, const void *b, void *c)
 {
 	if (mbedtls_mpi_sub_mpi(c, a, b))
 		return CRYPT_MEM;
@@ -314,7 +314,7 @@ static int sub(void *a, void *b, void *c)
 	return CRYPT_OK;
 }
 
-static int subi(void *a, ltc_mp_digit b, void *c)
+static int subi(const void *a, ltc_mp_digit b, void *c)
 {
 	uint32_t b32 = b;
 
@@ -328,7 +328,7 @@ static int subi(void *a, ltc_mp_digit b, void *c)
 }
 
 /* mul */
-static int mul(void *a, void *b, void *c)
+static int mul(const void *a, const void *b, void *c)
 {
 	if (mbedtls_mpi_mul_mpi(c, a, b))
 		return CRYPT_MEM;
@@ -336,7 +336,7 @@ static int mul(void *a, void *b, void *c)
 	return CRYPT_OK;
 }
 
-static int muli(void *a, ltc_mp_digit b, void *c)
+static int muli(const void *a, ltc_mp_digit b, void *c)
 {
 	if (b > (unsigned long) UINT32_MAX)
 		return CRYPT_INVALID_ARG;
@@ -348,13 +348,13 @@ static int muli(void *a, ltc_mp_digit b, void *c)
 }
 
 /* sqr */
-static int sqr(void *a, void *b)
+static int sqr(const void *a, void *b)
 {
 	return mul(a, a, b);
 }
 
 /* div */
-static int divide(void *a, void *b, void *c, void *d)
+static int divide(const void *a, const void *b, void *c, void *d)
 {
 	int res = mbedtls_mpi_div_mpi(c, d, a, b);
 
@@ -366,7 +366,7 @@ static int divide(void *a, void *b, void *c, void *d)
 	return CRYPT_OK;
 }
 
-static int div_2(void *a, void *b)
+static int div_2(const void *a, void *b)
 {
 	if (mbedtls_mpi_copy(b, a))
 		return CRYPT_MEM;
@@ -378,7 +378,7 @@ static int div_2(void *a, void *b)
 }
 
 /* modi */
-static int modi(void *a, ltc_mp_digit b, ltc_mp_digit *c)
+static int modi(const void *a, ltc_mp_digit b, ltc_mp_digit *c)
 {
 	mbedtls_mpi bn_b;
 	mbedtls_mpi bn_c;
@@ -405,7 +405,7 @@ static int modi(void *a, ltc_mp_digit b, ltc_mp_digit *c)
 }
 
 /* gcd */
-static int gcd(void *a, void *b, void *c)
+static int gcd(const void *a, const void *b, void *c)
 {
 	if (mbedtls_mpi_gcd(c, a, b))
 		return CRYPT_MEM;
@@ -414,7 +414,7 @@ static int gcd(void *a, void *b, void *c)
 }
 
 /* lcm */
-static int lcm(void *a, void *b, void *c)
+static int lcm(const void *a, const void *b, void *c)
 {
 	int res = CRYPT_MEM;
 	mbedtls_mpi tmp;
@@ -433,7 +433,7 @@ out:
 	return res;
 }
 
-static int mod(void *a, void *b, void *c)
+static int mod(const void *a, const void *b, void *c)
 {
 	int res = mbedtls_mpi_mod_mpi(c, a, b);
 
@@ -445,7 +445,7 @@ static int mod(void *a, void *b, void *c)
 	return CRYPT_OK;
 }
 
-static int addmod(void *a, void *b, void *c, void *d)
+static int addmod(const void *a, const void *b, const void *c, void *d)
 {
 	int res = add(a, b, d);
 
@@ -455,7 +455,7 @@ static int addmod(void *a, void *b, void *c, void *d)
 	return mod(d, c, d);
 }
 
-static int submod(void *a, void *b, void *c, void *d)
+static int submod(const void *a, const void *b, const void *c, void *d)
 {
 	int res = sub(a, b, d);
 
@@ -465,7 +465,7 @@ static int submod(void *a, void *b, void *c, void *d)
 	return mod(d, c, d);
 }
 
-static int mulmod(void *a, void *b, void *c, void *d)
+static int mulmod(const void *a, const void *b, const void *c, void *d)
 {
 	int res;
 	mbedtls_mpi ta;
@@ -490,13 +490,13 @@ out:
 	return res;
 }
 
-static int sqrmod(void *a, void *b, void *c)
+static int sqrmod(const void *a, const void *b, void *c)
 {
 	return mulmod(a, a, b, c);
 }
 
 /* invmod */
-static int invmod(void *a, void *b, void *c)
+static int invmod(const void *a, const void *b, void *c)
 {
 	int res = mbedtls_mpi_inv_mod(c, a, b);
 
@@ -510,7 +510,7 @@ static int invmod(void *a, void *b, void *c)
 
 
 /* setup */
-static int montgomery_setup(void *a, void **b)
+static int montgomery_setup(const void *a, void **b)
 {
 	*b = mempool_alloc(mbedtls_mpi_mempool, sizeof(mbedtls_mpi_uint));
 	if (!*b)
@@ -522,7 +522,7 @@ static int montgomery_setup(void *a, void **b)
 }
 
 /* get normalization value */
-static int montgomery_normalization(void *a, void *b)
+static int montgomery_normalization(void *a, const void *b)
 {
 	size_t c = ROUNDUP(mbedtls_mpi_size(b), sizeof(mbedtls_mpi_uint)) * 8;
 
@@ -537,10 +537,10 @@ static int montgomery_normalization(void *a, void *b)
 }
 
 /* reduce */
-static int montgomery_reduce(void *a, void *b, void *c)
+static int montgomery_reduce(void *a, const void *b, void *c)
 {
 	mbedtls_mpi A;
-	mbedtls_mpi *N = b;
+	const mbedtls_mpi *N = b;
 	mbedtls_mpi_uint *mm = c;
 	mbedtls_mpi T;
 	int ret = CRYPT_MEM;
@@ -590,7 +590,7 @@ static void montgomery_deinit(void *a)
  * @c: modulus
  * @d: destination
  */
-static int exptmod(void *a, void *b, void *c, void *d)
+static int exptmod(const void *a, const void *b, const void *c, void *d)
 {
 	int res;
 
@@ -619,7 +619,7 @@ static int rng_read(void *ignored __unused, unsigned char *buf, size_t blen)
 	return 0;
 }
 
-static int isprime(void *a, int b, int *c)
+static int isprime(const void *a, int b, int *c)
 {
 	int res = mbedtls_mpi_is_prime_ext(a, b, rng_read, NULL);
 

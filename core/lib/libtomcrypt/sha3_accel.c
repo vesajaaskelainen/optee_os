@@ -72,6 +72,36 @@ const struct ltc_hash_descriptor sha3_512_desc =
    NULL
 };
 
+const struct ltc_hash_descriptor shake128_desc =
+{
+   "shake128",                   /* name of hash */
+   34,                           /* internal ID */
+   32,                           /* Size of digest in octets */
+   168,                          /* Input block size in octets */
+   { 2,16,840,1,101,3,4,2,11 },  /* ASN.1 OID */
+   9,                            /* Length OID */
+   &sha3_shake128_init,
+   &sha3_process,
+   &sha3_shake128_done,
+   &sha3_shake128_test,
+   NULL
+};
+
+const struct ltc_hash_descriptor shake256_desc =
+{
+   "shake256",                   /* name of hash */
+   35,                           /* internal ID */
+   64,                           /* Size of digest in octets */
+   136,                          /* Input block size in octets */
+   { 2,16,840,1,101,3,4,2,12 },  /* ASN.1 OID */
+   9,                            /* Length OID */
+   &sha3_shake256_init,
+   &sha3_process,
+   &sha3_shake256_done,
+   &sha3_shake256_test,
+   NULL
+};
+
 /* Public Inteface */
 
 int sha3_224_init(hash_state *md)
@@ -113,6 +143,16 @@ int sha3_shake_init(hash_state *md, int num)
    XMEMSET(&md->sha3, 0, sizeof(md->sha3));
    md->sha3.capacity_words = (unsigned short)(2 * num / (8 * sizeof(ulong64)));
    return CRYPT_OK;
+}
+
+int sha3_shake128_init(hash_state *md)
+{
+   return sha3_shake_init(md, 128);
+}
+
+int sha3_shake256_init(hash_state *md)
+{
+   return sha3_shake_init(md, 256);
 }
 
 int sha3_process(hash_state *md, const unsigned char *in, unsigned long inlen)
@@ -245,5 +285,34 @@ int sha3_shake_done(hash_state *md, unsigned char *out, unsigned long outlen)
 	}
 
 	return CRYPT_OK;
+}
+
+int sha3_shake128_done(hash_state *md, unsigned char *out)
+{
+	return sha3_shake_done(md, out, 32);
+}
+
+int sha3_shake256_done(hash_state *md, unsigned char *out)
+{
+	return sha3_shake_done(md, out, 64);
+}
+
+int sha3_shake_memory(int num, const unsigned char *in, unsigned long inlen,
+		      unsigned char *out, const unsigned long *outlen)
+{
+	hash_state md = { };
+	int err = CRYPT_ERROR;
+
+	LTC_ARGCHK(in != NULL);
+	LTC_ARGCHK(out != NULL);
+	LTC_ARGCHK(outlen != NULL);
+
+	err = sha3_shake_init(&md, num);
+	if (err == CRYPT_OK)
+		err = sha3_process(&md, in, inlen);
+	if (err == CRYPT_OK)
+		err = sha3_shake_done(&md, out, *outlen);
+
+	return err;
 }
 #endif

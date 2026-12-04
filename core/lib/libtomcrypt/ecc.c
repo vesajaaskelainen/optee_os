@@ -175,15 +175,15 @@ static TEE_Result _ltc_ecc_generate_keypair(struct ecc_keypair *key,
 		return TEE_ERROR_BAD_PARAMETERS;
 
 	/* check the size of the keys */
-	if (((size_t)mp_count_bits(ltc_tmp_key.pubkey.x) > key_size_bits) ||
-	    ((size_t)mp_count_bits(ltc_tmp_key.pubkey.y) > key_size_bits) ||
-	    ((size_t)mp_count_bits(ltc_tmp_key.k) > key_size_bits)) {
+	if (((size_t)ltc_mp_count_bits(ltc_tmp_key.pubkey.x) > key_size_bits) ||
+	    ((size_t)ltc_mp_count_bits(ltc_tmp_key.pubkey.y) > key_size_bits) ||
+	    ((size_t)ltc_mp_count_bits(ltc_tmp_key.k) > key_size_bits)) {
 		res = TEE_ERROR_BAD_PARAMETERS;
 		goto exit;
 	}
 
 	/* check LTC is returning z==1 */
-	if (mp_count_bits(ltc_tmp_key.pubkey.z) != 1) {
+	if (ltc_mp_count_bits(ltc_tmp_key.pubkey.z) != 1) {
 		res = TEE_ERROR_BAD_PARAMETERS;
 		goto exit;
 	}
@@ -222,10 +222,10 @@ TEE_Result ecc_populate_ltc_private_key(ecc_key *ltc_key,
 		return res;
 
 	ltc_key->type = PK_PRIVATE;
-	mp_copy(key->d, ltc_key->k);
-	mp_copy(key->x, ltc_key->pubkey.x);
-	mp_copy(key->y, ltc_key->pubkey.y);
-	mp_set_int(ltc_key->pubkey.z, 1);
+	ltc_mp_copy(key->d, ltc_key->k);
+	ltc_mp_copy(key->x, ltc_key->pubkey.x);
+	ltc_mp_copy(key->y, ltc_key->pubkey.y);
+	ltc_mp_set_int(ltc_key->pubkey.z, 1);
 
 	return TEE_SUCCESS;
 }
@@ -254,9 +254,9 @@ TEE_Result ecc_populate_ltc_public_key(ecc_key *ltc_key,
 
 	ltc_key->type = PK_PUBLIC;
 
-	mp_copy(key->x, ltc_key->pubkey.x);
-	mp_copy(key->y, ltc_key->pubkey.y);
-	mp_read_unsigned_bin(ltc_key->pubkey.z, one, sizeof(one));
+	ltc_mp_copy(key->x, ltc_key->pubkey.x);
+	ltc_mp_copy(key->y, ltc_key->pubkey.y);
+	ltc_mp_read_unsigned_bin(ltc_key->pubkey.z, one, sizeof(one));
 
 	return TEE_SUCCESS;
 }
@@ -265,6 +265,7 @@ static TEE_Result _ltc_ecc_sign(uint32_t algo, struct ecc_keypair *key,
 				const uint8_t *msg, size_t msg_len,
 				uint8_t *sig, size_t *sig_len)
 {
+	ltc_ecc_sig_opts sig_opts = { };
 	TEE_Result res = TEE_ERROR_GENERIC;
 	int ltc_res = 0;
 	size_t key_size_bytes = 0;
@@ -286,8 +287,10 @@ static TEE_Result _ltc_ecc_sign(uint32_t algo, struct ecc_keypair *key,
 	}
 
 	ltc_sig_len = *sig_len;
-	ltc_res = ecc_sign_hash_rfc7518(msg, msg_len, sig, &ltc_sig_len,
-				    NULL, find_prng("prng_crypto"), &ltc_key);
+	sig_opts.type = LTC_ECCSIG_RFC7518;
+	sig_opts.wprng = find_prng("prng_crypto");
+	ltc_res = ecc_sign_hash_v2(msg, msg_len, sig, &ltc_sig_len, &sig_opts,
+				   &ltc_key);
 	if (ltc_res == CRYPT_OK) {
 		res = TEE_SUCCESS;
 	} else {
@@ -304,6 +307,7 @@ static TEE_Result _ltc_ecc_verify(uint32_t algo, struct ecc_public_key *key,
 				  const uint8_t *msg, size_t msg_len,
 				  const uint8_t *sig, size_t sig_len)
 {
+	ltc_ecc_sig_opts sig_opts = { };
 	TEE_Result res = TEE_ERROR_GENERIC;
 	int ltc_stat = 0;
 	int ltc_res = 0;
@@ -323,8 +327,9 @@ static TEE_Result _ltc_ecc_verify(uint32_t algo, struct ecc_public_key *key,
 		goto out;
 	}
 
-	ltc_res = ecc_verify_hash_rfc7518(sig, sig_len, msg, msg_len, &ltc_stat,
-					  &ltc_key);
+	sig_opts.type = LTC_ECCSIG_RFC7518;
+	ltc_res = ecc_verify_hash_v2(sig, sig_len, msg, msg_len, &sig_opts,
+				     &ltc_stat, &ltc_key);
 	res = convert_ltc_verify_status(ltc_res, ltc_stat);
 out:
 	ecc_free(&ltc_key);

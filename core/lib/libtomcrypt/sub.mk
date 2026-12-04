@@ -16,6 +16,7 @@ cppflags-lib-y += -DLTC_NO_PRNGS -DLTC_FORTUNA
 cflags-lib-$(_CFG_CORE_LTC_SIZE_OPTIMIZATION) += -Os
 
 srcs-y += tomcrypt.c
+srcs-y += src/misc/algname_match.c
 srcs-y += src/misc/burn_stack.c
 srcs-y += src/misc/error_to_string.c
 srcs-y += src/misc/mem_neq.c
@@ -100,6 +101,7 @@ ifeq ($(_CFG_CORE_LTC_SHA1_ACCEL),y)
 srcs-$(_CFG_CORE_LTC_SHA1_DESC) += sha1_accel.c
 else
 srcs-$(_CFG_CORE_LTC_SHA1_DESC) += src/hashes/sha1.c
+srcs-$(_CFG_CORE_LTC_SHA1_DESC) += src/hashes/sha1_desc.c
 endif
 
 cppflags-lib-$(_CFG_CORE_LTC_SHA3_DESC) += -DLTC_SHA3
@@ -113,26 +115,33 @@ srcs-$(_CFG_CORE_LTC_SHA3_DESC) += shake.c
 
 cppflags-lib-$(_CFG_CORE_LTC_SHA224_DESC) += -DLTC_SHA224
 srcs-$(_CFG_CORE_LTC_SHA224_DESC) += src/hashes/sha2/sha224.c
+srcs-$(_CFG_CORE_LTC_SHA224_DESC) += src/hashes/sha2/sha224_desc.c
 
 cppflags-lib-$(_CFG_CORE_LTC_SHA256_DESC) += -DLTC_SHA256
+# The C SHA-256 functions also serve SHA-224
+srcs-$(_CFG_CORE_LTC_SHA256_DESC) += src/hashes/sha2/sha256.c
 ifeq ($(_CFG_CORE_LTC_SHA256_ACCEL),y)
 srcs-$(_CFG_CORE_LTC_SHA256_DESC) += sha256_accel.c
 else
-srcs-$(_CFG_CORE_LTC_SHA256_DESC) += src/hashes/sha2/sha256.c
+srcs-$(_CFG_CORE_LTC_SHA256_DESC) += src/hashes/sha2/sha256_desc.c
 endif
 
 cppflags-lib-$(_CFG_CORE_LTC_SHA384_DESC) += -DLTC_SHA384
 srcs-$(_CFG_CORE_LTC_SHA384_DESC) += src/hashes/sha2/sha384.c
+srcs-$(_CFG_CORE_LTC_SHA384_DESC) += src/hashes/sha2/sha384_desc.c
 
 cppflags-lib-$(_CFG_CORE_LTC_SHA512_DESC) += -DLTC_SHA512
+# The C SHA-512 functions also serve SHA-384 and SHA-512/256
+srcs-$(_CFG_CORE_LTC_SHA512_DESC) += src/hashes/sha2/sha512.c
 ifeq ($(_CFG_CORE_LTC_SHA512_ACCEL),y)
 srcs-$(_CFG_CORE_LTC_SHA512_DESC) += sha512_accel.c
 else
-srcs-$(_CFG_CORE_LTC_SHA512_DESC) += src/hashes/sha2/sha512.c
+srcs-$(_CFG_CORE_LTC_SHA512_DESC) += src/hashes/sha2/sha512_desc.c
 endif
 
 cppflags-lib-$(_CFG_CORE_LTC_SHA512_256) += -DLTC_SHA512_256
 srcs-$(_CFG_CORE_LTC_SHA512_256) += src/hashes/sha2/sha512_256.c
+srcs-$(_CFG_CORE_LTC_SHA512_256) += src/hashes/sha2/sha512_256_desc.c
 
 cppflags-lib-$(_CFG_CORE_LTC_HMAC) += -DLTC_HMAC
 srcs-$(_CFG_CORE_LTC_HMAC) += hmac.c
@@ -176,12 +185,12 @@ srcs-$(_CFG_CORE_LTC_CTR) += src/modes/ctr/ctr_getiv.c
 srcs-$(_CFG_CORE_LTC_CTR) += src/modes/ctr/ctr_setiv.c
 srcs-$(_CFG_CORE_LTC_CTR) += src/modes/ctr/ctr_start.c
 
-cppflags-lib-$(_CFG_CORE_LTC_ECB) += -DLTC_ECB_MODE
+cppflags-lib-$(_CFG_CORE_LTC_ECB_MODE) += -DLTC_ECB_MODE
 srcs-$(_CFG_CORE_LTC_ECB) += ecb.c
-srcs-$(_CFG_CORE_LTC_ECB) += src/modes/ecb/ecb_decrypt.c
-srcs-$(_CFG_CORE_LTC_ECB) += src/modes/ecb/ecb_done.c
-srcs-$(_CFG_CORE_LTC_ECB) += src/modes/ecb/ecb_encrypt.c
-srcs-$(_CFG_CORE_LTC_ECB) += src/modes/ecb/ecb_start.c
+srcs-$(_CFG_CORE_LTC_ECB_MODE) += src/modes/ecb/ecb_decrypt.c
+srcs-$(_CFG_CORE_LTC_ECB_MODE) += src/modes/ecb/ecb_done.c
+srcs-$(_CFG_CORE_LTC_ECB_MODE) += src/modes/ecb/ecb_encrypt.c
+srcs-$(_CFG_CORE_LTC_ECB_MODE) += src/modes/ecb/ecb_start.c
 
 cppflags-lib-$(_CFG_CORE_LTC_XTS) += -DLTC_XTS_MODE
 srcs-$(_CFG_CORE_LTC_XTS) += xts.c
@@ -324,12 +333,23 @@ srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_find_curve.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_free.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_get_oid_str.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_make_key.c
+srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_rfc6979_key.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_set_curve.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_set_curve_internal.c
+srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_set_key.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_shared_secret.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_sign_hash.c
+srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_sign_hash_eth27.c
+srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_sign_hash_internal.c
+srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_sign_hash_rfc7518.c
+srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_sign_hash_x962.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_ssh_ecdsa_encode_name.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_verify_hash.c
+srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_verify_hash_eth27.c
+srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_verify_hash_internal.c
+srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_verify_hash_rfc7518.c
+srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ecc_verify_hash_x962.c
+srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ltc_ecc_import_point.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ltc_ecc_is_point.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ltc_ecc_is_point_at_infinity.c
 srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ltc_ecc_map.c
