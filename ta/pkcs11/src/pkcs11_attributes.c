@@ -1476,6 +1476,17 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 		break;
 	}
 
+	/*
+	 * A derivation creates a secret key. A data object would hold the
+	 * derived value with neither CKA_SENSITIVE nor CKA_EXTRACTABLE, out
+	 * of what the base key and its CKA_DERIVE_TEMPLATE allow.
+	 */
+	if (function == PKCS11_FUNCTION_DERIVE &&
+	    get_class(temp) != PKCS11_CKO_SECRET_KEY) {
+		rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
+		goto out;
+	}
+
 	if (!sanitize_consistent_class_and_type(temp)) {
 		EMSG("Inconsistent class/type");
 		rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
