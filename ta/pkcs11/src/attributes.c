@@ -100,6 +100,11 @@ enum pkcs11_rc remove_empty_attribute(struct obj_attrs **head,
 	return _remove_attribute(head, attribute, true /* empty */);
 }
 
+enum pkcs11_rc remove_attribute(struct obj_attrs **head, uint32_t attribute)
+{
+	return _remove_attribute(head, attribute, false /* empty */);
+}
+
 void get_attribute_ptrs(struct obj_attrs *head, uint32_t attribute,
 			void **attr, uint32_t *attr_size, size_t *count)
 {

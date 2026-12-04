@@ -1435,6 +1435,7 @@ enum pkcs11_mechanism_id {
 	PKCS11_CKM_POLY1305			= 0x01228,
 	PKCS11_CKM_CHACHA20_POLY1305		= 0x04021,
 	PKCS11_CKM_HKDF_DERIVE			= 0x0402a,
+	PKCS11_CKM_HKDF_DATA			= 0x0402b,
 	PKCS11_CKM_HKDF_KEY_GEN			= 0x0402c,
 	/*
 	 * Vendor extensions below.
