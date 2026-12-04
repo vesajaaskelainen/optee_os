@@ -364,6 +364,17 @@ enum pkcs11_rc derive_key_by_hkdf(struct pkcs11_session *session,
 			rc = check_access_attrs_against_token(session, attrs);
 			if (rc)
 				goto out;
+			/*
+			 * The salt is the HMAC key of the extract step: take a
+			 * secret for derivation only, as the base key, not any
+			 * key with a value.
+			 */
+			if (get_class(attrs) != PKCS11_CKO_SECRET_KEY ||
+			    get_key_type(attrs) != PKCS11_CKK_GENERIC_SECRET ||
+			    !get_bool(attrs, PKCS11_CKA_DERIVE)) {
+				rc = PKCS11_CKR_MECHANISM_PARAM_INVALID;
+				goto out;
+			}
 			rc = get_attribute_ptr(attrs, PKCS11_CKA_VALUE,
 					       &salt_value, &salt_value_size);
 			if (rc)
