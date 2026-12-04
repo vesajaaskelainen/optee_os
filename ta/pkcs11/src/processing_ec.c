@@ -915,13 +915,17 @@ enum pkcs11_rc pkcs2tee_param_ecdh(struct pkcs11_attribute_head *proc_params,
 
 	/* Shared data size, shall be 0 */
 	rc = serialargs_get_u32(&args, &word);
-	if (rc || word)
+	if (rc)
 		return rc;
+	if (word)
+		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 
 	/* Public data size and content */
 	rc = serialargs_get_u32(&args, &word);
-	if (rc || !word)
+	if (rc)
 		return rc;
+	if (!word)
+		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 
 	*pub_size = word;
 
