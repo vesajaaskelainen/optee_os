@@ -389,8 +389,9 @@ enum pkcs11_rc derive_key_by_hkdf(struct pkcs11_session *session,
 
 	rc = get_u32_attribute(*head, PKCS11_CKA_VALUE_LEN, &out_byte_size);
 	if (rc == PKCS11_RV_NOT_FOUND) {
+		/* The template gives the length to expand to */
 		if (expand == PKCS11_TRUE) {
-			rc = PKCS11_CKR_MECHANISM_PARAM_INVALID;
+			rc = PKCS11_CKR_TEMPLATE_INCOMPLETE;
 			goto out;
 		}
 
