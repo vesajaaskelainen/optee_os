@@ -435,14 +435,14 @@ typedef unsigned long ltc_mp_digit;
 #  define LTC_ATTRIBUTE(x)
 #endif
 
-#if __has_attribute(fallthrough)
-#  define LTC_FALLTHROUGH LTC_ATTRIBUTE((fallthrough))
+#if __has_attribute(__fallthrough__)
+#  define LTC_FALLTHROUGH LTC_ATTRIBUTE((__fallthrough__))
 #endif
 #ifndef LTC_FALLTHROUGH
 #  define LTC_FALLTHROUGH
 #endif
-#if __has_attribute(target)
-#  define LTC_TARGET(x) LTC_ATTRIBUTE((target(x)))
+#if __has_attribute(__target__)
+#  define LTC_TARGET(x) LTC_ATTRIBUTE((__target__(x)))
 #endif
 #ifndef LTC_TARGET
 #  define LTC_TARGET(x)
