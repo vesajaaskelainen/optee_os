@@ -347,8 +347,10 @@ enum pkcs11_rc derive_key_by_hkdf(struct pkcs11_session *session,
 	if (extract == PKCS11_TRUE) {
 		switch (salt_type) {
 		case PKCS11_CKF_HKDF_SALT_NULL:
-			if (salt || salt_len)
+			if (salt || salt_len) {
 				rc = PKCS11_CKR_MECHANISM_PARAM_INVALID;
+				goto out;
+			}
 			break;
 		case PKCS11_CKF_HKDF_SALT_DATA:
 			break;
