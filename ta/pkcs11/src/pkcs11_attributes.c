@@ -1281,6 +1281,13 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 	}
 
 	/*
+	 * The derivation mechanisms create secret keys, a class the
+	 * template need not give (PKCS#11 3.2 section 6.62.3 for HKDF)
+	 */
+	if (function == PKCS11_FUNCTION_DERIVE)
+		class = PKCS11_CKO_SECRET_KEY;
+
+	/*
 	 * For PKCS11_FUNCTION_GENERATE_PAIR, find the class and type
 	 * based on the mechanism. These will be passed as hint
 	 * sanitize_client_object() and added in temp if not
