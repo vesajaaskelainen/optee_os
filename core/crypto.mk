@@ -320,6 +320,9 @@ _CFG_CORE_LTC_HMAC := $(call ltc-one-enabled, MD5 SHA1 SHA224 SHA256 SHA384 \
 endif
 
 _CFG_CORE_LTC_CBC := $(call ltc-one-enabled, CBC CBC_MAC)
+# The block cipher modes, MACs and AEADs of LibTomCrypt run on its ECB mode
+_CFG_CORE_LTC_ECB_MODE := $(call ltc-one-enabled, ECB CBC CTR XTS CCM GCM \
+			    CMAC CBC_MAC)
 _CFG_CORE_LTC_ASN1 := $(call ltc-one-enabled, RSA DSA ECC)
 _CFG_CORE_LTC_EC25519 := $(call ltc-one-enabled, ED25519 X25519)
 

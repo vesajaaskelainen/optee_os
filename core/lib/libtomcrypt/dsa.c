@@ -64,24 +64,24 @@ TEE_Result crypto_acipher_gen_dsa_key(struct dsa_keypair *key, size_t key_size)
 	dsa_key ltc_tmp_key = { };
 	int ltc_res = 0;
 
-	if (key_size != 8 * mp_unsigned_bin_size(key->p))
+	if (key_size != 8 * ltc_mp_unsigned_bin_size(key->p))
 		return TEE_ERROR_BAD_PARAMETERS;
 
-	ltc_res = mp_init_multi(&ltc_tmp_key.g, &ltc_tmp_key.p, &ltc_tmp_key.q,
+	ltc_res = ltc_mp_init_multi(&ltc_tmp_key.g, &ltc_tmp_key.p, &ltc_tmp_key.q,
 				&ltc_tmp_key.x, &ltc_tmp_key.y, NULL);
 	if (ltc_res != CRYPT_OK)
 		return TEE_ERROR_OUT_OF_MEMORY;
 
 	/* Copy the key parameters */
-	ltc_res = mp_copy(key->g, ltc_tmp_key.g);
+	ltc_res = ltc_mp_copy(key->g, ltc_tmp_key.g);
 	if (ltc_res != CRYPT_OK)
 		goto out;
 
-	ltc_res = mp_copy(key->p, ltc_tmp_key.p);
+	ltc_res = ltc_mp_copy(key->p, ltc_tmp_key.p);
 	if (ltc_res != CRYPT_OK)
 		goto out;
 
-	ltc_res = mp_copy(key->q, ltc_tmp_key.q);
+	ltc_res = ltc_mp_copy(key->q, ltc_tmp_key.q);
 	if (ltc_res != CRYPT_OK)
 		goto out;
 
@@ -97,11 +97,11 @@ TEE_Result crypto_acipher_gen_dsa_key(struct dsa_keypair *key, size_t key_size)
 	}
 
 	/* Copy the key */
-	ltc_res = mp_copy(ltc_tmp_key.y, key->y);
+	ltc_res = ltc_mp_copy(ltc_tmp_key.y, key->y);
 	if (ltc_res != CRYPT_OK)
 		goto out_clear_key;
 
-	ltc_res = mp_copy(ltc_tmp_key.x, key->x);
+	ltc_res = ltc_mp_copy(ltc_tmp_key.x, key->x);
 	if (ltc_res != CRYPT_OK)
 		goto out_clear_key;
 
@@ -128,7 +128,7 @@ TEE_Result crypto_acipher_dsa_sign(uint32_t algo, struct dsa_keypair *key,
 	void *r, *s;
 	dsa_key ltc_key = {
 		.type = PK_PRIVATE,
-		.qord = mp_unsigned_bin_size(key->q),
+		.qord = ltc_mp_unsigned_bin_size(key->q),
 		.g = key->g,
 		.p = key->p,
 		.q = key->q,
@@ -147,20 +147,20 @@ TEE_Result crypto_acipher_dsa_sign(uint32_t algo, struct dsa_keypair *key,
 				      &hash_size);
 	if (res != TEE_SUCCESS)
 		goto err;
-	if (mp_unsigned_bin_size(ltc_key.q) < hash_size)
-		hash_size = mp_unsigned_bin_size(ltc_key.q);
+	if (ltc_mp_unsigned_bin_size(ltc_key.q) < hash_size)
+		hash_size = ltc_mp_unsigned_bin_size(ltc_key.q);
 	if (msg_len != hash_size) {
 		res = TEE_ERROR_SECURITY;
 		goto err;
 	}
 
-	if (*sig_len < 2 * mp_unsigned_bin_size(ltc_key.q)) {
-		*sig_len = 2 * mp_unsigned_bin_size(ltc_key.q);
+	if (*sig_len < 2 * ltc_mp_unsigned_bin_size(ltc_key.q)) {
+		*sig_len = 2 * ltc_mp_unsigned_bin_size(ltc_key.q);
 		res = TEE_ERROR_SHORT_BUFFER;
 		goto err;
 	}
 
-	ltc_res = mp_init_multi(&r, &s, NULL);
+	ltc_res = ltc_mp_init_multi(&r, &s, NULL);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_OUT_OF_MEMORY;
 		goto err;
@@ -170,18 +170,18 @@ TEE_Result crypto_acipher_dsa_sign(uint32_t algo, struct dsa_keypair *key,
 				    find_prng("prng_crypto"), &ltc_key);
 
 	if (ltc_res == CRYPT_OK) {
-		*sig_len = 2 * mp_unsigned_bin_size(ltc_key.q);
+		*sig_len = 2 * ltc_mp_unsigned_bin_size(ltc_key.q);
 		memset(sig, 0, *sig_len);
-		mp_to_unsigned_bin(r, (uint8_t *)sig + *sig_len/2 -
-				   mp_unsigned_bin_size(r));
-		mp_to_unsigned_bin(s, (uint8_t *)sig + *sig_len -
-				   mp_unsigned_bin_size(s));
+		ltc_mp_to_unsigned_bin(r, (uint8_t *)sig + *sig_len/2 -
+				   ltc_mp_unsigned_bin_size(r));
+		ltc_mp_to_unsigned_bin(s, (uint8_t *)sig + *sig_len -
+				   ltc_mp_unsigned_bin_size(s));
 		res = TEE_SUCCESS;
 	} else {
 		res = TEE_ERROR_GENERIC;
 	}
 
-	mp_clear_multi(r, s, NULL);
+	ltc_mp_deinit_multi(r, s, NULL);
 
 err:
 	return res;
@@ -196,7 +196,7 @@ TEE_Result crypto_acipher_dsa_verify(uint32_t algo, struct dsa_public_key *key,
 	void *r, *s;
 	dsa_key ltc_key = {
 		.type = PK_PUBLIC,
-		.qord = mp_unsigned_bin_size(key->q),
+		.qord = ltc_mp_unsigned_bin_size(key->q),
 		.g = key->g,
 		.p = key->p,
 		.q = key->q,
@@ -210,15 +210,15 @@ TEE_Result crypto_acipher_dsa_verify(uint32_t algo, struct dsa_public_key *key,
 		goto err;
 	}
 
-	ltc_res = mp_init_multi(&r, &s, NULL);
+	ltc_res = ltc_mp_init_multi(&r, &s, NULL);
 	if (ltc_res != CRYPT_OK) {
 		res = TEE_ERROR_OUT_OF_MEMORY;
 		goto err;
 	}
-	mp_read_unsigned_bin(r, (uint8_t *)sig, sig_len/2);
-	mp_read_unsigned_bin(s, (uint8_t *)sig + sig_len/2, sig_len/2);
+	ltc_mp_read_unsigned_bin(r, (uint8_t *)sig, sig_len/2);
+	ltc_mp_read_unsigned_bin(s, (uint8_t *)sig + sig_len/2, sig_len/2);
 	ltc_res = dsa_verify_hash_raw(r, s, msg, msg_len, &ltc_stat, &ltc_key);
-	mp_clear_multi(r, s, NULL);
+	ltc_mp_deinit_multi(r, s, NULL);
 	res = convert_ltc_verify_status(ltc_res, ltc_stat);
 err:
 	return res;

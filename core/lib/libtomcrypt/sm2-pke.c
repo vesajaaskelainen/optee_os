@@ -33,13 +33,13 @@ sm2_uncompressed_bytes_to_point(ecc_point *p, const ltc_ecc_dp *dp,
 	if (max_size < (size_t)(2 * SM2_INT_SIZE_BYTES))
 		return TEE_ERROR_BAD_PARAMETERS;
 
-	ltc_res = mp_read_unsigned_bin(p->x, ptr, SM2_INT_SIZE_BYTES);
+	ltc_res = ltc_mp_read_unsigned_bin(p->x, ptr, SM2_INT_SIZE_BYTES);
 	if (ltc_res != CRYPT_OK)
 		return TEE_ERROR_BAD_PARAMETERS;
 
 	ptr += SM2_INT_SIZE_BYTES;
 
-	ltc_res = mp_read_unsigned_bin(p->y, ptr, SM2_INT_SIZE_BYTES);
+	ltc_res = ltc_mp_read_unsigned_bin(p->y, ptr, SM2_INT_SIZE_BYTES);
 	if (ltc_res != CRYPT_OK)
 		return TEE_ERROR_BAD_PARAMETERS;
 
@@ -47,7 +47,7 @@ sm2_uncompressed_bytes_to_point(ecc_point *p, const ltc_ecc_dp *dp,
 	if (ltc_res != CRYPT_OK)
 		return TEE_ERROR_BAD_PARAMETERS;
 
-	mp_read_unsigned_bin(p->z, one, sizeof(one));
+	ltc_mp_read_unsigned_bin(p->z, one, sizeof(one));
 
 	*consumed = 2 * SM2_INT_SIZE_BYTES + 1; /* PC */
 
@@ -164,13 +164,13 @@ TEE_Result sm2_ltc_pke_decrypt(struct ecc_keypair *key, const uint8_t *src,
 			goto out;
 		}
 
-		ltc_res = mp_init_multi(&h, NULL);
+		ltc_res = ltc_mp_init_multi(&h, NULL);
 		if (ltc_res != CRYPT_OK) {
 			res = TEE_ERROR_OUT_OF_MEMORY;
 			goto out;
 		}
 
-		ltc_res = mp_set_int(h, ltc_key.dp.cofactor);
+		ltc_res = ltc_mp_set_int(h, ltc_key.dp.cofactor);
 		if (ltc_res != CRYPT_OK) {
 			res = TEE_ERROR_BAD_STATE;
 			goto out;
@@ -209,8 +209,8 @@ TEE_Result sm2_ltc_pke_decrypt(struct ecc_keypair *key, const uint8_t *src,
 		goto out;
 	}
 
-	if (mp_unsigned_bin_size(x2y2p->x) > SM2_INT_SIZE_BYTES ||
-	    mp_unsigned_bin_size(x2y2p->y) > SM2_INT_SIZE_BYTES) {
+	if (ltc_mp_unsigned_bin_size(x2y2p->x) > SM2_INT_SIZE_BYTES ||
+	    ltc_mp_unsigned_bin_size(x2y2p->y) > SM2_INT_SIZE_BYTES) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
@@ -308,7 +308,7 @@ out:
 	ltc_ecc_del_point(x2y2p);
 	ltc_ecc_del_point(S);
 	ltc_ecc_del_point(C1);
-	mp_clear_multi(h, NULL);
+	ltc_mp_deinit_multi(h, NULL);
 	ecc_free(&ltc_key);
 	return res;
 }
@@ -321,8 +321,8 @@ static TEE_Result sm2_point_to_bytes(uint8_t *buf, size_t *size,
 				     const ecc_point *p)
 {
 	TEE_Result res = TEE_SUCCESS;
-	size_t xsize = mp_unsigned_bin_size(p->x);
-	size_t ysize = mp_unsigned_bin_size(p->y);
+	size_t xsize = ltc_mp_unsigned_bin_size(p->x);
+	size_t ysize = ltc_mp_unsigned_bin_size(p->y);
 	size_t sz = 2 * SM2_INT_SIZE_BYTES + 1;
 
 	if (xsize > SM2_INT_SIZE_BYTES || ysize > SM2_INT_SIZE_BYTES ||
@@ -368,7 +368,7 @@ TEE_Result sm2_ltc_pke_encrypt(struct ecc_public_key *key, const uint8_t *src,
 	void *ctx = NULL;
 	size_t i = 0;
 
-	ltc_res = mp_init_multi(&k, &h, NULL);
+	ltc_res = ltc_mp_init_multi(&k, &h, NULL);
 	if (ltc_res != CRYPT_OK)
 		return TEE_ERROR_OUT_OF_MEMORY;
 
@@ -409,7 +409,7 @@ TEE_Result sm2_ltc_pke_encrypt(struct ecc_public_key *key, const uint8_t *src,
 			goto out;
 		}
 
-		ltc_res = mp_set_int(h, ltc_key.dp.cofactor);
+		ltc_res = ltc_mp_set_int(h, ltc_key.dp.cofactor);
 		if (ltc_res != CRYPT_OK) {
 			res = TEE_ERROR_BAD_STATE;
 			goto out;
@@ -452,8 +452,8 @@ TEE_Result sm2_ltc_pke_encrypt(struct ecc_public_key *key, const uint8_t *src,
 		goto out;
 	}
 
-	if (mp_unsigned_bin_size(x2y2p->x) > SM2_INT_SIZE_BYTES ||
-	    mp_unsigned_bin_size(x2y2p->y) > SM2_INT_SIZE_BYTES) {
+	if (ltc_mp_unsigned_bin_size(x2y2p->x) > SM2_INT_SIZE_BYTES ||
+	    ltc_mp_unsigned_bin_size(x2y2p->y) > SM2_INT_SIZE_BYTES) {
 		res = TEE_ERROR_BAD_STATE;
 		goto out;
 	}
@@ -543,6 +543,6 @@ out:
 	ltc_ecc_del_point(S);
 	ltc_ecc_del_point(C1);
 	ecc_free(&ltc_key);
-	mp_clear_multi(k, h, NULL);
+	ltc_mp_deinit_multi(k, h, NULL);
 	return res;
 }

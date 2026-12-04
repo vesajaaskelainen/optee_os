@@ -142,7 +142,7 @@ int rijndael_ecb_decrypt(const unsigned char *ct, unsigned char *pt,
 
 static int aes_cbc_encrypt_nblocks(const unsigned char *pt, unsigned char *ct,
 				   unsigned long blocks, unsigned char *IV,
-				   symmetric_key *skey)
+				   const symmetric_key *skey)
 {
 	LTC_ARGCHK(pt);
 	LTC_ARGCHK(ct);
@@ -157,7 +157,7 @@ static int aes_cbc_encrypt_nblocks(const unsigned char *pt, unsigned char *ct,
 
 static int aes_cbc_decrypt_nblocks(const unsigned char *ct, unsigned char *pt,
 				   unsigned long blocks, unsigned char *IV,
-				   symmetric_key *skey)
+				   const symmetric_key *skey)
 {
 	LTC_ARGCHK(pt);
 	LTC_ARGCHK(ct);
@@ -173,7 +173,7 @@ static int aes_cbc_decrypt_nblocks(const unsigned char *ct, unsigned char *pt,
 #ifdef LTC_CTR_MODE
 static int aes_ctr_encrypt_nblocks(const unsigned char *pt, unsigned char *ct,
 				   unsigned long blocks, unsigned char *IV,
-				   int mode, symmetric_key *skey)
+				   int mode, const symmetric_key *skey)
 {
 	LTC_ARGCHK(pt);
 	LTC_ARGCHK(ct);

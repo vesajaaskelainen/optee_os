@@ -171,9 +171,11 @@ int sha256_done(hash_state * md, unsigned char *out)
   Self-test the hash
   @return CRYPT_OK if successful, CRYPT_NOP if self-tests have been disabled
 */
-int  sha256_test(void)
+int sha256_test_desc(const struct ltc_hash_descriptor *desc, const char *name)
 {
  #ifndef LTC_TEST
+    LTC_UNUSED_PARAM(desc);
+    LTC_UNUSED_PARAM(name);
     return CRYPT_NOP;
  #else
   static const struct {
@@ -199,15 +201,20 @@ int  sha256_test(void)
   hash_state md;
 
   for (i = 0; i < (int)(sizeof(tests) / sizeof(tests[0])); i++) {
-      sha256_init(&md);
-      sha256_process(&md, (unsigned char*)tests[i].msg, (unsigned long)strlen(tests[i].msg));
-      sha256_done(&md, tmp);
+      desc->init(&md);
+      desc->process(&md, (unsigned char*)tests[i].msg, (unsigned long)strlen(tests[i].msg));
+      desc->done(&md, tmp);
       if (XMEMCMP(tmp, tests[i].hash, 32) != 0) {
          return CRYPT_FAIL_TESTVECTOR;
       }
   }
   return CRYPT_OK;
  #endif
+}
+
+int sha256_test(void)
+{
+   return sha256_test_desc(&sha256_desc, "SHA256");
 }
 
 #endif /*LTC_SHA256*/

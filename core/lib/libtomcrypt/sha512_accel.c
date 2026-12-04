@@ -134,9 +134,11 @@ int sha512_done(hash_state * md, unsigned char *out)
   Self-test the hash
   @return CRYPT_OK if successful, CRYPT_NOP if self-tests have been disabled
 */
-int  sha512_test(void)
+int sha512_test_desc(const struct ltc_hash_descriptor *desc, const char *name)
 {
  #ifndef LTC_TEST
+    LTC_UNUSED_PARAM(desc);
+    LTC_UNUSED_PARAM(name);
     return CRYPT_NOP;
  #else
   static const struct {
@@ -170,15 +172,20 @@ int  sha512_test(void)
   hash_state md;
 
   for (i = 0; i < (int)(sizeof(tests) / sizeof(tests[0])); i++) {
-      sha512_init(&md);
-      sha512_process(&md, (unsigned char *)tests[i].msg, (unsigned long)XSTRLEN(tests[i].msg));
-      sha512_done(&md, tmp);
-      if (compare_testvector(tmp, sizeof(tmp), tests[i].hash, sizeof(tests[i].hash), "SHA512", i)) {
+      desc->init(&md);
+      desc->process(&md, (unsigned char *)tests[i].msg, (unsigned long)XSTRLEN(tests[i].msg));
+      desc->done(&md, tmp);
+      if (ltc_compare_testvector(tmp, sizeof(tmp), tests[i].hash, sizeof(tests[i].hash), name, i)) {
          return CRYPT_FAIL_TESTVECTOR;
       }
   }
   return CRYPT_OK;
   #endif
+}
+
+int sha512_test(void)
+{
+   return sha512_test_desc(&sha512_desc, "SHA512");
 }
 
 #endif /*LTC_SHA512*/

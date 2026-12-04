@@ -73,12 +73,13 @@ TEE_Result crypto_acipher_x25519_shared_secret(struct montgomery_keypair
 {
 	curve25519_key ltc_private_key = {
 		.type = PK_PRIVATE,
-		.algo = LTC_OID_X25519,
+		.pka = LTC_PKA_X25519,
 	};
 	curve25519_key ltc_public_key = {
 		.type = PK_PUBLIC,
-		.algo = LTC_OID_X25519,
+		.pka = LTC_PKA_X25519,
 	};
+	int err = CRYPT_ERROR;
 
 	if (!private_key || !public_key || !secret || !secret_len)
 		return TEE_ERROR_BAD_PARAMETERS;
@@ -89,21 +90,20 @@ TEE_Result crypto_acipher_x25519_shared_secret(struct montgomery_keypair
 	memcpy(ltc_public_key.pub, public_key, X25519_KEY_SIZE_BYTES);
 	memcpy(ltc_private_key.priv, private_key->priv, X25519_KEY_SIZE_BYTES);
 
-	if (x25519_shared_secret(&ltc_private_key, &ltc_public_key,
-				 secret, secret_len) != CRYPT_OK)
-		return TEE_ERROR_BAD_PARAMETERS;
+	err = x25519_shared_secret(&ltc_private_key, &ltc_public_key, secret,
+				   secret_len);
 
 	/* Clear private key from the stack */
 	memzero_explicit(&ltc_private_key, sizeof(ltc_private_key));
 
 	/*
-	 * RFC 7748, sec 6.1, check for all zero shared secret output to reject
-	 * input points of low order.
+	 * RFC 7748, sec 6.1: LibTomCrypt refuses an all zero shared secret,
+	 * the output of an input point of low order.
 	 */
-	if (*secret_len != X25519_KEY_SIZE_BYTES ||
-	    !consttime_memcmp(secret, ltc_private_key.pub,
-			       X25519_KEY_SIZE_BYTES))
+	if (err == CRYPT_INVALID_PACKET)
 		return TEE_ERROR_SECURITY;
+	if (err != CRYPT_OK || *secret_len != X25519_KEY_SIZE_BYTES)
+		return TEE_ERROR_BAD_PARAMETERS;
 
 	return TEE_SUCCESS;
 }
