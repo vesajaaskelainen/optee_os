@@ -19,6 +19,8 @@
 
 /* Mirrors the strict GP HMAC type ranges from core/tee/tee_svc_cryp.c */
 struct hkdf_prf {
+	uint32_t hash_alg;
+	uint32_t block_size;
 	uint32_t hmac_alg;
 	uint32_t hmac_key_type;
 	uint32_t hmac_min_bits;
@@ -36,6 +38,8 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 {
 	switch (prf_hash_mech) {
 	case PKCS11_CKM_MD5:
+		prf->hash_alg = TEE_ALG_MD5;
+		prf->block_size = 64;
 		prf->hmac_alg = TEE_ALG_HMAC_MD5;
 		prf->hmac_key_type = TEE_TYPE_HMAC_MD5;
 		prf->hmac_min_bits = 64;
@@ -43,6 +47,8 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->hash_len = 16;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA_1:
+		prf->hash_alg = TEE_ALG_SHA1;
+		prf->block_size = 64;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA1;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA1;
 		prf->hmac_min_bits = 80;
@@ -50,6 +56,8 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->hash_len = 20;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA224:
+		prf->hash_alg = TEE_ALG_SHA224;
+		prf->block_size = 64;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA224;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA224;
 		prf->hmac_min_bits = 112;
@@ -57,6 +65,8 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->hash_len = 28;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA256:
+		prf->hash_alg = TEE_ALG_SHA256;
+		prf->block_size = 64;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA256;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA256;
 		prf->hmac_min_bits = 192;
@@ -64,6 +74,8 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->hash_len = 32;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA384:
+		prf->hash_alg = TEE_ALG_SHA384;
+		prf->block_size = 128;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA384;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA384;
 		prf->hmac_min_bits = 256;
@@ -71,6 +83,8 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->hash_len = 48;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA512:
+		prf->hash_alg = TEE_ALG_SHA512;
+		prf->block_size = 128;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA512;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA512;
 		prf->hmac_min_bits = 256;
@@ -82,9 +96,30 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 	}
 }
 
+/* RFC 2104: a key longer than the hash block is replaced by its hash */
+static TEE_Result hash_long_key(const struct hkdf_prf *prf,
+				const uint8_t *key, size_t key_len,
+				uint8_t *out)
+{
+	TEE_OperationHandle op = TEE_HANDLE_NULL;
+	TEE_Result res = TEE_ERROR_GENERIC;
+	size_t out_len = prf->hash_len;
+
+	res = TEE_AllocateOperation(&op, prf->hash_alg, TEE_MODE_DIGEST, 0);
+	if (res)
+		return res;
+
+	res = TEE_DigestDoFinal(op, key, key_len, out, &out_len);
+	TEE_FreeOperation(op);
+
+	return res;
+}
+
 /*
  * Keys shorter than the GP HMAC type minimum are zero-padded; per RFC
- * 2104 this yields the same MAC as the unpadded key.
+ * 2104 this yields the same MAC as the unpadded key. Keys longer than
+ * the hash block, which may exceed the GP HMAC type maximum, are hashed
+ * first as HMAC does: the GP maximum is at least the block size.
  */
 static TEE_Result hmac_one_shot(const struct hkdf_prf *prf,
 				const uint8_t *key, size_t key_len,
@@ -103,13 +138,23 @@ static TEE_Result hmac_one_shot(const struct hkdf_prf *prf,
 	size_t effective_key_len = key_len;
 	const uint8_t *effective_key = key;
 
+	if (key_len > prf->block_size) {
+		res = hash_long_key(prf, key, key_len, padded_key);
+		if (res)
+			goto out;
+		key = padded_key;
+		key_len = prf->hash_len;
+		effective_key = padded_key;
+		effective_key_len = key_len;
+	}
+
 	if (key_len * 8 > prf->hmac_max_bits)
 		return TEE_ERROR_BAD_PARAMETERS;
 
 	if (key_len < min_bytes) {
 		if (min_bytes > sizeof(padded_key))
 			return TEE_ERROR_BAD_PARAMETERS;
-		memcpy(padded_key, key, key_len);
+		memmove(padded_key, key, key_len);
 		effective_key = padded_key;
 		effective_key_len = min_bytes;
 	}
