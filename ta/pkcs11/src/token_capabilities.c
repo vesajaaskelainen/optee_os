@@ -428,50 +428,41 @@ void pkcs11_mechanism_supported_key_sizes(uint32_t proc_id,
 		*min_key_size = 1;		/* in bits */
 		*max_key_size = 4096;		/* in bits */
 		break;
+	/*
+	 * HMAC keys, in bytes: no minimum and the largest key of GP TEE
+	 * Internal Core API v1.4, the hash block of SHA3-224 and SHA3-256
+	 */
 	case PKCS11_CKM_MD5_HMAC:
 	case PKCS11_CKM_MD5_HMAC_GENERAL:
-		*min_key_size = 8;
-		*max_key_size = 64;
-		break;
 	case PKCS11_CKM_SHA_1_HMAC:
 	case PKCS11_CKM_SHA_1_HMAC_GENERAL:
-		*min_key_size = 10;
-		*max_key_size = 64;
-		break;
 	case PKCS11_CKM_SHA224_HMAC:
 	case PKCS11_CKM_SHA224_HMAC_GENERAL:
-		*min_key_size = 14;
+		*min_key_size = 1;
 		*max_key_size = 64;
 		break;
 	case PKCS11_CKM_SHA256_HMAC:
 	case PKCS11_CKM_SHA256_HMAC_GENERAL:
-		*min_key_size = 24;
-		*max_key_size = 128;
-		break;
 	case PKCS11_CKM_SHA384_HMAC:
 	case PKCS11_CKM_SHA384_HMAC_GENERAL:
-		*min_key_size = 32;
-		*max_key_size = 128;
-		break;
 	case PKCS11_CKM_SHA512_HMAC:
 	case PKCS11_CKM_SHA512_HMAC_GENERAL:
-		*min_key_size = 32;
+		*min_key_size = 1;
 		*max_key_size = 128;
 		break;
-	/* The key sizes the TEE takes for these HMAC key types */
 	case PKCS11_CKM_SHA3_224_HMAC:
 	case PKCS11_CKM_SHA3_224_HMAC_GENERAL:
-		*min_key_size = 24;
-		*max_key_size = 128;
+	case PKCS11_CKM_SHA3_512_HMAC:
+	case PKCS11_CKM_SHA3_512_HMAC_GENERAL:
+		*min_key_size = 1;
+		*max_key_size = 144;
 		break;
 	case PKCS11_CKM_SHA3_256_HMAC:
 	case PKCS11_CKM_SHA3_256_HMAC_GENERAL:
 	case PKCS11_CKM_SHA3_384_HMAC:
 	case PKCS11_CKM_SHA3_384_HMAC_GENERAL:
-	case PKCS11_CKM_SHA3_512_HMAC:
-	case PKCS11_CKM_SHA3_512_HMAC_GENERAL:
-		*min_key_size = 32;
-		*max_key_size = 128;
+		*min_key_size = 1;
+		*max_key_size = 136;
 		break;
 	case PKCS11_CKM_AES_KEY_GEN:
 	case PKCS11_CKM_AES_ECB:
