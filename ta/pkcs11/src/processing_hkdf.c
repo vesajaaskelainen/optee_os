@@ -37,6 +37,7 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 					struct hkdf_prf *prf)
 {
 	switch (prf_hash_mech) {
+#ifdef CFG_PKCS11_TA_LEGACY_CRYPTO
 	case PKCS11_CKM_MD5:
 		prf->hash_alg = TEE_ALG_MD5;
 		prf->block_size = 64;
@@ -46,6 +47,7 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->hmac_max_bits = 512;
 		prf->hash_len = 16;
 		return PKCS11_CKR_OK;
+#endif
 	case PKCS11_CKM_SHA_1:
 		prf->hash_alg = TEE_ALG_SHA1;
 		prf->block_size = 64;
