@@ -1021,47 +1021,50 @@ static void op_attr_value_clear(void *attr)
 	*v = 0;
 }
 
-static TEE_Result op_attr_25519_from_user(void *attr, const void *buffer,
-					  size_t size)
+/*
+ * The keys of curve25519 and curve448 are octet strings of a fixed size:
+ * the attribute is a pointer to a buffer of key_size bytes.
+ */
+static TEE_Result op_attr_raw_key_from_user(void *attr, const void *buffer,
+					    size_t size, size_t key_size)
 {
 	uint8_t **key = attr;
 
-	if (size != KEY_SIZE_BYTES_25519 || !*key)
+	if (size != key_size || !*key)
 		return TEE_ERROR_SECURITY;
 
 	return copy_from_user(*key, buffer, size);
 }
 
-static TEE_Result op_attr_25519_to_user(void *attr,
-					struct ts_session *sess __unused,
-					void *buffer, uint64_t *size)
+static TEE_Result op_attr_raw_key_to_user(void *attr, void *buffer,
+					  uint64_t *size, size_t key_size)
 {
 	TEE_Result res = TEE_ERROR_GENERIC;
 	uint8_t **key = attr;
 	uint64_t s = 0;
-	uint64_t key_size = (uint64_t)KEY_SIZE_BYTES_25519;
+	uint64_t ks = key_size;
 
 	res = copy_from_user(&s, size, sizeof(s));
 	if (res != TEE_SUCCESS)
 		return res;
 
-	res = copy_to_user(size, &key_size, sizeof(key_size));
+	res = copy_to_user(size, &ks, sizeof(ks));
 	if (res != TEE_SUCCESS)
 		return res;
 
-	if (s < key_size || !buffer)
+	if (s < ks || !buffer)
 		return TEE_ERROR_SHORT_BUFFER;
 
 	return copy_to_user(buffer, *key, key_size);
 }
 
-static TEE_Result op_attr_25519_to_binary(void *attr, void *data,
-					  size_t data_len, size_t *offs)
+static TEE_Result op_attr_raw_key_to_binary(void *attr, void *data,
+					    size_t data_len, size_t *offs,
+					    size_t key_size)
 {
 	TEE_Result res = TEE_ERROR_GENERIC;
 	uint8_t **key = attr;
 	size_t next_offs = 0;
-	uint64_t key_size = (uint64_t)KEY_SIZE_BYTES_25519;
 
 	res = op_u32_to_binary_helper(key_size, data, data_len, offs);
 	if (res != TEE_SUCCESS)
@@ -1077,8 +1080,9 @@ static TEE_Result op_attr_25519_to_binary(void *attr, void *data,
 	return TEE_SUCCESS;
 }
 
-static bool op_attr_25519_from_binary(void *attr, const void *data,
-				      size_t data_len, size_t *offs)
+static bool op_attr_raw_key_from_binary(void *attr, const void *data,
+					size_t data_len, size_t *offs,
+					size_t key_size)
 {
 	uint8_t **key = attr;
 	uint32_t s = 0;
@@ -1089,7 +1093,7 @@ static bool op_attr_25519_from_binary(void *attr, const void *data,
 	if (*offs + s > data_len)
 		return false;
 
-	if (s > (uint32_t)KEY_SIZE_BYTES_25519)
+	if (s > key_size)
 		return false;
 
 	memcpy(*key, (const uint8_t *)data + *offs, s);
@@ -1097,7 +1101,8 @@ static bool op_attr_25519_from_binary(void *attr, const void *data,
 	return true;
 }
 
-static TEE_Result op_attr_25519_from_obj(void *attr, void *src_attr)
+static TEE_Result op_attr_raw_key_from_obj(void *attr, void *src_attr,
+					   size_t key_size)
 {
 	uint8_t **key = attr;
 	uint8_t **src_key = src_attr;
@@ -1105,27 +1110,83 @@ static TEE_Result op_attr_25519_from_obj(void *attr, void *src_attr)
 	if (!*key || !*src_key)
 		return TEE_ERROR_SECURITY;
 
-	memcpy(*key, *src_key, KEY_SIZE_BYTES_25519);
+	memcpy(*key, *src_key, key_size);
 
 	return TEE_SUCCESS;
 }
 
-static void op_attr_25519_clear(void *attr)
+static void op_attr_raw_key_clear(void *attr, size_t key_size)
 {
 	uint8_t **key = attr;
 
 	assert(*key);
 
-	memzero_explicit(*key, KEY_SIZE_BYTES_25519);
+	memzero_explicit(*key, key_size);
 }
 
-static void op_attr_25519_free(void *attr)
+static void op_attr_raw_key_free(void *attr, size_t key_size)
 {
 	uint8_t **key = attr;
 
-	op_attr_25519_clear(attr);
+	op_attr_raw_key_clear(attr, key_size);
 	free(*key);
 }
+
+#define DEFINE_RAW_KEY_ATTR_OPS(name, key_size) \
+static TEE_Result op_attr_##name##_from_user(void *attr, \
+					     const void *buffer, size_t size) \
+{ \
+	return op_attr_raw_key_from_user(attr, buffer, size, (key_size)); \
+} \
+\
+static TEE_Result op_attr_##name##_to_user(void *attr, \
+					   struct ts_session *sess __unused, \
+					   void *buffer, uint64_t *size) \
+{ \
+	return op_attr_raw_key_to_user(attr, buffer, size, (key_size)); \
+} \
+\
+static TEE_Result op_attr_##name##_to_binary(void *attr, void *data, \
+					     size_t data_len, size_t *offs) \
+{ \
+	return op_attr_raw_key_to_binary(attr, data, data_len, offs, \
+					 (key_size)); \
+} \
+\
+static bool op_attr_##name##_from_binary(void *attr, const void *data, \
+					 size_t data_len, size_t *offs) \
+{ \
+	return op_attr_raw_key_from_binary(attr, data, data_len, offs, \
+					   (key_size)); \
+} \
+\
+static TEE_Result op_attr_##name##_from_obj(void *attr, void *src_attr) \
+{ \
+	return op_attr_raw_key_from_obj(attr, src_attr, (key_size)); \
+} \
+\
+static void op_attr_##name##_clear(void *attr) \
+{ \
+	op_attr_raw_key_clear(attr, (key_size)); \
+} \
+\
+static void op_attr_##name##_free(void *attr) \
+{ \
+	op_attr_raw_key_free(attr, (key_size)); \
+}
+
+DEFINE_RAW_KEY_ATTR_OPS(25519, KEY_SIZE_BYTES_25519)
+DEFINE_RAW_KEY_ATTR_OPS(448, KEY_SIZE_BYTES_448)
+
+#define RAW_KEY_ATTR_OPS(name) { \
+		.from_user = op_attr_##name##_from_user, \
+		.to_user = op_attr_##name##_to_user, \
+		.to_binary = op_attr_##name##_to_binary, \
+		.from_binary = op_attr_##name##_from_binary, \
+		.from_obj = op_attr_##name##_from_obj, \
+		.free = op_attr_##name##_free, \
+		.clear = op_attr_##name##_clear, \
+	}
 
 static const struct attr_ops attr_ops[] = {
 	[ATTR_OPS_INDEX_SECRET] = {
@@ -1155,15 +1216,8 @@ static const struct attr_ops attr_ops[] = {
 		.free = op_attr_value_clear, /* not a typo */
 		.clear = op_attr_value_clear,
 	},
-	[ATTR_OPS_INDEX_25519] = {
-		.from_user = op_attr_25519_from_user,
-		.to_user = op_attr_25519_to_user,
-		.to_binary = op_attr_25519_to_binary,
-		.from_binary = op_attr_25519_from_binary,
-		.from_obj = op_attr_25519_from_obj,
-		.free = op_attr_25519_free,
-		.clear = op_attr_25519_clear,
-	},
+	[ATTR_OPS_INDEX_25519] = RAW_KEY_ATTR_OPS(25519),
+	[ATTR_OPS_INDEX_448] = RAW_KEY_ATTR_OPS(448),
 };
 
 static TEE_Result get_user_u64_as_size_t(size_t *dst, uint64_t *src)
@@ -2094,6 +2148,10 @@ static TEE_Result tee_svc_cryp_obj_populate_type(
 		o->info.objectSize -= o->info.objectSize / 8;
 
 	switch (o->info.objectType) {
+	case TEE_TYPE_X448_KEYPAIR:
+		/* No attribute gives the size, as for a generated key */
+		o->info.objectSize = 448;
+		return TEE_SUCCESS;
 	case TEE_TYPE_DSA_PUBLIC_KEY: {
 		struct dsa_public_key *key = o->attr;
 
