@@ -150,6 +150,7 @@ size_t get_object_key_bit_size(struct pkcs11_object *obj)
 	case PKCS11_CKK_CHACHA20:
 	case PKCS11_CKK_AES_XTS:
 	case PKCS11_CKK_POLY1305:
+	case PKCS11_CKK_HKDF:
 	case PKCS11_CKK_GENERIC_SECRET:
 	case PKCS11_CKK_MD5_HMAC:
 	case PKCS11_CKK_SHA_1_HMAC:
@@ -332,6 +333,7 @@ enum pkcs11_rc entry_generate_secret(struct pkcs11_client *client,
 	case PKCS11_CKM_CHACHA20_KEY_GEN:
 	case PKCS11_CKM_AES_XTS_KEY_GEN:
 	case PKCS11_CKM_POLY1305_KEY_GEN:
+	case PKCS11_CKM_HKDF_KEY_GEN:
 		/* Generate random of size specified by attribute VALUE_LEN */
 		rc = generate_random_key_value(&head);
 		if (rc)

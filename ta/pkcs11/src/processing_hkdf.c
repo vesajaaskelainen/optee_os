@@ -370,7 +370,8 @@ enum pkcs11_rc derive_key_by_hkdf(struct pkcs11_session *session,
 			 * key with a value.
 			 */
 			if (get_class(attrs) != PKCS11_CKO_SECRET_KEY ||
-			    get_key_type(attrs) != PKCS11_CKK_GENERIC_SECRET ||
+			    (get_key_type(attrs) != PKCS11_CKK_GENERIC_SECRET &&
+			     get_key_type(attrs) != PKCS11_CKK_HKDF) ||
 			    !get_bool(attrs, PKCS11_CKA_DERIVE)) {
 				rc = PKCS11_CKR_MECHANISM_PARAM_INVALID;
 				goto out;
