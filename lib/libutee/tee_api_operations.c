@@ -136,6 +136,11 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 		if (maxKeySize != 256)
 			return TEE_ERROR_NOT_SUPPORTED;
 		break;
+
+	case TEE_ALG_X448:
+		if (maxKeySize != 448)
+			return TEE_ERROR_NOT_SUPPORTED;
+		break;
 	default:
 		break;
 	}
@@ -269,6 +274,7 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 	case TEE_ALG_PBKDF2_HMAC_SM3_DERIVE_KEY:
 	case TEE_ALG_SM2_KEP:
 	case TEE_ALG_X25519:
+	case TEE_ALG_X448:
 		if (mode != TEE_MODE_DERIVE)
 			return TEE_ERROR_NOT_SUPPORTED;
 		with_private_key = true;
@@ -3013,6 +3019,10 @@ TEE_Result TEE_IsAlgorithmSupported(uint32_t alg, uint32_t element)
 	}
 	if (IS_ENABLED(CFG_CRYPTO_ED25519)) {
 		if (alg == TEE_ALG_ED25519 && element == TEE_ECC_CURVE_25519)
+			return TEE_SUCCESS;
+	}
+	if (IS_ENABLED(CFG_CRYPTO_X448)) {
+		if (alg == TEE_ALG_X448 && element == TEE_ECC_CURVE_448)
 			return TEE_SUCCESS;
 	}
 
