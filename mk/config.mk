@@ -1303,7 +1303,7 @@ CFG_FAULT_MITIGATION ?= y
 # preserved in the TA dev-kit.
 CFG_TA_OPTEE_CORE_API_COMPAT_1_1 ?= n
 
-# Change supported HMAC key size range, from 64 to 1024.
+# Raise the largest HMAC-SHA1 and HMAC-SHA224 key from 512 to 1024 bits.
 # This is needed to pass AOSP Keymaster VTS tests:
 #   Link to tests : https://android.googlesource.com/platform/hardware/interfaces/+/master/keymaster/3.0/vts/functional/keymaster_hidl_hal_test.cpp
 #   Module: VtsHalKeymasterV3_0TargetTest
@@ -1312,7 +1312,7 @@ CFG_TA_OPTEE_CORE_API_COMPAT_1_1 ?= n
 #              - PerInstance/ImportKeyTest#
 #              - PerInstance/EncryptionOperationsTest#
 #              - PerInstance/AttestationTest#
-# Note that this violates GP requirements of HMAC size range.
+# Note that this exceeds the GP v1.4 HMAC key sizes.
 CFG_HMAC_64_1024_RANGE ?= n
 
 # CFG_RSA_PUB_EXPONENT_3, when enabled, allows RSA public exponents in the

@@ -31,7 +31,18 @@ static struct ltc_hmac_ctx *to_hmac_ctx(struct crypto_mac_ctx *ctx)
 static TEE_Result ltc_hmac_init(struct crypto_mac_ctx *ctx, const uint8_t *key,
 				size_t len)
 {
+	static const uint8_t zero_key[1];
 	struct ltc_hmac_ctx *hc = to_hmac_ctx(ctx);
+
+	/*
+	 * HMAC pads its key with zeros to the hash block size, so an empty
+	 * key is the same as a zero byte, which LibTomCrypt takes: it
+	 * refuses an empty key.
+	 */
+	if (!len) {
+		key = zero_key;
+		len = sizeof(zero_key);
+	}
 
 	if (hmac_init(&hc->state, hc->hash_idx, key, len) == CRYPT_OK)
 		return TEE_SUCCESS;
