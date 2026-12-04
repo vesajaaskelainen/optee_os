@@ -91,6 +91,42 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->hmac_max_bits = 1024;
 		prf->hash_len = 64;
 		return PKCS11_CKR_OK;
+	case PKCS11_CKM_SHA3_224:
+		prf->hash_alg = TEE_ALG_SHA3_224;
+		prf->block_size = 144;
+		prf->hmac_alg = TEE_ALG_HMAC_SHA3_224;
+		prf->hmac_key_type = TEE_TYPE_HMAC_SHA3_224;
+		prf->hmac_min_bits = 192;
+		prf->hmac_max_bits = 1024;
+		prf->hash_len = 28;
+		return PKCS11_CKR_OK;
+	case PKCS11_CKM_SHA3_256:
+		prf->hash_alg = TEE_ALG_SHA3_256;
+		prf->block_size = 136;
+		prf->hmac_alg = TEE_ALG_HMAC_SHA3_256;
+		prf->hmac_key_type = TEE_TYPE_HMAC_SHA3_256;
+		prf->hmac_min_bits = 256;
+		prf->hmac_max_bits = 1024;
+		prf->hash_len = 32;
+		return PKCS11_CKR_OK;
+	case PKCS11_CKM_SHA3_384:
+		prf->hash_alg = TEE_ALG_SHA3_384;
+		prf->block_size = 104;
+		prf->hmac_alg = TEE_ALG_HMAC_SHA3_384;
+		prf->hmac_key_type = TEE_TYPE_HMAC_SHA3_384;
+		prf->hmac_min_bits = 256;
+		prf->hmac_max_bits = 1024;
+		prf->hash_len = 48;
+		return PKCS11_CKR_OK;
+	case PKCS11_CKM_SHA3_512:
+		prf->hash_alg = TEE_ALG_SHA3_512;
+		prf->block_size = 72;
+		prf->hmac_alg = TEE_ALG_HMAC_SHA3_512;
+		prf->hmac_key_type = TEE_TYPE_HMAC_SHA3_512;
+		prf->hmac_min_bits = 256;
+		prf->hmac_max_bits = 1024;
+		prf->hash_len = 64;
+		return PKCS11_CKR_OK;
 	default:
 		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 	}
