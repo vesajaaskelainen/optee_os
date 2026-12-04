@@ -1493,6 +1493,14 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 		goto out;
 	}
 
+	/* C_UnwrapKey() creates a secret or a private key */
+	if (function == PKCS11_FUNCTION_UNWRAP &&
+	    get_class(temp) != PKCS11_CKO_SECRET_KEY &&
+	    get_class(temp) != PKCS11_CKO_PRIVATE_KEY) {
+		rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
+		goto out;
+	}
+
 	if (!sanitize_consistent_class_and_type(temp)) {
 		EMSG("Inconsistent class/type");
 		rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
