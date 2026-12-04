@@ -1254,6 +1254,10 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 			class = PKCS11_CKO_SECRET_KEY;
 			type = PKCS11_CKK_POLY1305;
 			break;
+		case PKCS11_CKM_PKCS5_PBKD2:
+			/* Any secret key, of the type the template gives */
+			class = PKCS11_CKO_SECRET_KEY;
+			break;
 		default:
 			TEE_Panic(TEE_ERROR_NOT_SUPPORTED);
 		}
@@ -1303,11 +1307,14 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 	/*
 	 * ChaCha20 and Poly1305 keys are 256 bits: their generation needs no
 	 * CKA_VALUE_LEN in the template, set it for the generic secret key
-	 * handling.
+	 * handling. CKM_PKCS5_PBKD2 takes it from the key type the same way.
 	 */
 	if (function == PKCS11_FUNCTION_GENERATE &&
 	    (mecha == PKCS11_CKM_CHACHA20_KEY_GEN ||
-	     mecha == PKCS11_CKM_POLY1305_KEY_GEN) &&
+	     mecha == PKCS11_CKM_POLY1305_KEY_GEN ||
+	     (mecha == PKCS11_CKM_PKCS5_PBKD2 &&
+	      (get_key_type(temp) == PKCS11_CKK_CHACHA20 ||
+	       get_key_type(temp) == PKCS11_CKK_POLY1305))) &&
 	    get_attribute_ptr(temp, PKCS11_CKA_VALUE_LEN, NULL, NULL) ==
 	    PKCS11_RV_NOT_FOUND) {
 		uint32_t value_len = 32;
@@ -1382,6 +1389,18 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 	case PKCS11_CKM_POLY1305_KEY_GEN:
 		if (get_class(temp) != PKCS11_CKO_SECRET_KEY ||
 		    get_key_type(temp) != PKCS11_CKK_POLY1305) {
+			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
+			goto out;
+		}
+		break;
+	case PKCS11_CKM_PKCS5_PBKD2:
+		/* PKCS#11 3.2 6.37.4: the template gives the key type */
+		if (get_key_type(temp) == PKCS11_UNDEFINED_ID) {
+			rc = PKCS11_CKR_TEMPLATE_INCOMPLETE;
+			goto out;
+		}
+		if (get_class(temp) != PKCS11_CKO_SECRET_KEY ||
+		    !key_type_is_symm_key(get_key_type(temp))) {
 			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
 			goto out;
 		}
@@ -1757,6 +1776,7 @@ check_created_attrs_against_processing(uint32_t proc_id,
 	case PKCS11_CKM_AES_XTS_KEY_GEN:
 	case PKCS11_CKM_CHACHA20_KEY_GEN:
 	case PKCS11_CKM_POLY1305_KEY_GEN:
+	case PKCS11_CKM_PKCS5_PBKD2:
 	case PKCS11_CKM_EC_EDWARDS_KEY_PAIR_GEN:
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 	case PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN:
