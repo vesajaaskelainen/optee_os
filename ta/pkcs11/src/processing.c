@@ -18,6 +18,7 @@
 #include "pkcs11_helpers.h"
 #include "pkcs11_token.h"
 #include "processing.h"
+#include "processing_pbkdf2.h"
 #include "serializer.h"
 
 static enum pkcs11_rc get_ready_session(struct pkcs11_session *session)
@@ -325,6 +326,11 @@ enum pkcs11_rc entry_generate_secret(struct pkcs11_client *client,
 	case PKCS11_CKM_POLY1305_KEY_GEN:
 		/* Generate random of size specified by attribute VALUE_LEN */
 		rc = generate_random_key_value(&head);
+		if (rc)
+			goto out;
+		break;
+	case PKCS11_CKM_PKCS5_PBKD2:
+		rc = generate_pbkdf2_key_value(proc_params, &head);
 		if (rc)
 			goto out;
 		break;
