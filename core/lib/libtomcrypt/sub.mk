@@ -395,3 +395,7 @@ srcs-$(_CFG_CORE_LTC_EC448) += src/pk/ec448/ec448_common.c
 srcs-$(_CFG_CORE_LTC_X448) += x448.c
 srcs-$(_CFG_CORE_LTC_X448) += src/pk/x448/x448_make_key.c
 srcs-$(_CFG_CORE_LTC_X448) += src/pk/x448/x448_shared_secret.c
+
+srcs-$(_CFG_CORE_LTC_ED448) += ed448.c
+srcs-$(_CFG_CORE_LTC_ED448) += src/pk/ec448/ec448_crypto_ctx.c
+srcs-$(_CFG_CORE_LTC_ED448) += src/pk/ed448/ed448_make_key.c

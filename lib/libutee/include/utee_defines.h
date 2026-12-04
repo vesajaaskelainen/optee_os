@@ -47,6 +47,7 @@
 #define TEE_MAIN_ALGO_SHAKE128   0xC3 /* OP-TEE extension */
 #define TEE_MAIN_ALGO_SHAKE256   0xC4 /* OP-TEE extension */
 #define TEE_MAIN_ALGO_X448	 0x49
+#define TEE_MAIN_ALGO_ED448	 0x48 /* From TEE_TYPE_ED448_KEYPAIR */
 
 
 #define TEE_CHAIN_MODE_ECB_NOPAD        0x0
@@ -108,6 +109,8 @@ static inline uint32_t __tee_alg_get_main_alg(uint32_t algo)
 		return TEE_MAIN_ALGO_SHAKE256;
 	case TEE_ALG_X448:
 		return TEE_MAIN_ALGO_X448;
+	case TEE_ALG_ED448:
+		return TEE_MAIN_ALGO_ED448;
 	default:
 		break;
 	}

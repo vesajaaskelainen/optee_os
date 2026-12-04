@@ -70,6 +70,7 @@ CFG_CRYPTO_SM2_KEP ?= y
 CFG_CRYPTO_ED25519 ?= y
 CFG_CRYPTO_X25519 ?= y
 CFG_CRYPTO_X448 ?= y
+CFG_CRYPTO_ED448 ?= y
 
 # Authenticated encryption
 CFG_CRYPTO_CCM ?= y
@@ -233,7 +234,7 @@ core-ltc-vars += SM2_PKE
 core-ltc-vars += SM2_DSA
 core-ltc-vars += SM2_KEP
 core-ltc-vars += ED25519 X25519
-core-ltc-vars += X448
+core-ltc-vars += X448 ED448
 # Assigned selected CFG_CRYPTO_xxx as _CFG_CORE_LTC_xxx
 $(foreach v, $(core-ltc-vars), $(eval _CFG_CORE_LTC_$(v) := $(CFG_CRYPTO_$(v))))
 _CFG_CORE_LTC_MPI := $(CFG_CORE_MBEDTLS_MPI)
@@ -264,6 +265,7 @@ _CFG_CORE_LTC_AES_ACCEL := $(CFG_CORE_CRYPTO_AES_ACCEL)
 _CFG_CORE_LTC_X25519 := $(CFG_CRYPTO_X25519)
 _CFG_CORE_LTC_ED25519 := $(CFG_CRYPTO_ED25519)
 _CFG_CORE_LTC_X448 := $(CFG_CRYPTO_X448)
+_CFG_CORE_LTC_ED448 := $(CFG_CRYPTO_ED448)
 _CFG_CORE_LTC_SHA3_224 := $(CFG_CRYPTO_SHA3_224)
 _CFG_CORE_LTC_SHA3_256 := $(CFG_CRYPTO_SHA3_256)
 _CFG_CORE_LTC_SHA3_384 := $(CFG_CRYPTO_SHA3_384)
@@ -297,7 +299,8 @@ _CFG_CORE_LTC_AES_DESC := $(call cfg-one-enabled, _CFG_CORE_LTC_AES_DESC \
 _CFG_CORE_LTC_SHA3_DESC := $(call cfg-one-enabled, _CFG_CORE_LTC_SHA3_224 \
 			     _CFG_CORE_LTC_SHA3_256 _CFG_CORE_LTC_SHA3_384 \
 			     _CFG_CORE_LTC_SHA3_512 _CFG_CORE_LTC_SHAKE128 \
-			     _CFG_CORE_LTC_SHAKE256 _CFG_CORE_LTC_X448)
+			     _CFG_CORE_LTC_SHAKE256 _CFG_CORE_LTC_X448 \
+			     _CFG_CORE_LTC_ED448)
 
 # Assign system variables
 _CFG_CORE_LTC_CE := $(CFG_CRYPTO_WITH_CE)
@@ -329,7 +332,7 @@ _CFG_CORE_LTC_ECB_MODE := $(call ltc-one-enabled, ECB CBC CTR XTS CCM GCM \
 			    CMAC CBC_MAC)
 _CFG_CORE_LTC_ASN1 := $(call ltc-one-enabled, RSA DSA ECC)
 _CFG_CORE_LTC_EC25519 := $(call ltc-one-enabled, ED25519 X25519)
-_CFG_CORE_LTC_EC448 := $(call ltc-one-enabled, X448)
+_CFG_CORE_LTC_EC448 := $(call ltc-one-enabled, X448 ED448)
 
 # Enable TEE_ALG_RSASSA_PKCS1_V1_5 algorithm for signing with PKCS#1 v1.5 EMSA
 # without ASN.1 around the hash.

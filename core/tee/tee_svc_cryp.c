@@ -90,10 +90,12 @@ struct tee_cryp_obj_secret {
     /* Convert to/from curve25519 attribute depending on direction */
 #define ATTR_OPS_INDEX_25519      3
 #define ATTR_OPS_INDEX_448       4
+#define ATTR_OPS_INDEX_ED448     5
 
     /* Curve25519 key bytes size is always 32 bytes*/
 #define KEY_SIZE_BYTES_25519 UL(32)
 #define KEY_SIZE_BYTES_448 UL(56)
+#define KEY_SIZE_BYTES_ED448 ED448_KEY_SIZE_BYTES
     /* TEE Internal Core API v1.3.1, Table 6-8 */
 #define TEE_ED25519_CTX_MAX_LENGTH 255
 
@@ -488,6 +490,33 @@ const struct tee_cryp_obj_type_attrs tee_cryp_obj_x448_keypair_attrs[] = {
 };
 
 static
+const struct tee_cryp_obj_type_attrs tee_cryp_obj_ed448_pub_key_attrs[] = {
+	{
+	.attr_id = TEE_ATTR_ED448_PUBLIC_VALUE,
+	.flags = TEE_TYPE_ATTR_REQUIRED,
+	.ops_index = ATTR_OPS_INDEX_ED448,
+	RAW_DATA(struct ed448_public_key, pub)
+	},
+};
+
+static
+const struct tee_cryp_obj_type_attrs tee_cryp_obj_ed448_keypair_attrs[] = {
+	{
+	.attr_id = TEE_ATTR_ED448_PRIVATE_VALUE,
+	.flags = TEE_TYPE_ATTR_REQUIRED,
+	.ops_index = ATTR_OPS_INDEX_ED448,
+	RAW_DATA(struct ed448_keypair, priv)
+	},
+
+	{
+	.attr_id = TEE_ATTR_ED448_PUBLIC_VALUE,
+	.flags = TEE_TYPE_ATTR_REQUIRED,
+	.ops_index = ATTR_OPS_INDEX_ED448,
+	RAW_DATA(struct ed448_keypair, pub)
+	},
+};
+
+static
 const struct tee_cryp_obj_type_attrs tee_cryp_obj_ed25519_pub_key_attrs[] = {
 	{
 	.attr_id = TEE_ATTR_ED25519_PUBLIC_VALUE,
@@ -688,6 +717,14 @@ static const struct tee_cryp_obj_type_props tee_cryp_obj_props[] = {
 	PROP(TEE_TYPE_ED25519_KEYPAIR, 1, 256, 256,
 	     sizeof(struct ed25519_keypair),
 	     tee_cryp_obj_ed25519_keypair_attrs),
+
+	PROP(TEE_TYPE_ED448_PUBLIC_KEY, 1, 448, 448,
+	     sizeof(struct ed448_public_key),
+	     tee_cryp_obj_ed448_pub_key_attrs),
+
+	PROP(TEE_TYPE_ED448_KEYPAIR, 1, 448, 448,
+	     sizeof(struct ed448_keypair),
+	     tee_cryp_obj_ed448_keypair_attrs),
 };
 
 struct attr_ops {
@@ -1177,6 +1214,7 @@ static void op_attr_##name##_free(void *attr) \
 
 DEFINE_RAW_KEY_ATTR_OPS(25519, KEY_SIZE_BYTES_25519)
 DEFINE_RAW_KEY_ATTR_OPS(448, KEY_SIZE_BYTES_448)
+DEFINE_RAW_KEY_ATTR_OPS(ed448, KEY_SIZE_BYTES_ED448)
 
 #define RAW_KEY_ATTR_OPS(name) { \
 		.from_user = op_attr_##name##_from_user, \
@@ -1218,6 +1256,7 @@ static const struct attr_ops attr_ops[] = {
 	},
 	[ATTR_OPS_INDEX_25519] = RAW_KEY_ATTR_OPS(25519),
 	[ATTR_OPS_INDEX_448] = RAW_KEY_ATTR_OPS(448),
+	[ATTR_OPS_INDEX_ED448] = RAW_KEY_ATTR_OPS(ed448),
 };
 
 static TEE_Result get_user_u64_as_size_t(size_t *dst, uint64_t *src)
@@ -1552,6 +1591,9 @@ TEE_Result tee_obj_attr_copy_from(struct tee_obj *o, const struct tee_obj *src)
 		} else if (o->info.objectType == TEE_TYPE_ED25519_PUBLIC_KEY) {
 			if (src->info.objectType != TEE_TYPE_ED25519_KEYPAIR)
 				return TEE_ERROR_BAD_PARAMETERS;
+		} else if (o->info.objectType == TEE_TYPE_ED448_PUBLIC_KEY) {
+			if (src->info.objectType != TEE_TYPE_ED448_KEYPAIR)
+				return TEE_ERROR_BAD_PARAMETERS;
 		} else if (o->info.objectType == TEE_TYPE_X25519_PUBLIC_KEY) {
 			if (src->info.objectType != TEE_TYPE_X25519_KEYPAIR)
 				return TEE_ERROR_BAD_PARAMETERS;
@@ -1702,6 +1744,14 @@ TEE_Result tee_obj_set_type(struct tee_obj *o, uint32_t obj_type,
 	case TEE_TYPE_ED25519_PUBLIC_KEY:
 		res = crypto_acipher_alloc_ed25519_public_key(o->attr,
 							      max_key_size);
+		break;
+	case TEE_TYPE_ED448_KEYPAIR:
+		res = crypto_acipher_alloc_ed448_keypair(o->attr,
+							 max_key_size);
+		break;
+	case TEE_TYPE_ED448_PUBLIC_KEY:
+		res = crypto_acipher_alloc_ed448_public_key(o->attr,
+							    max_key_size);
 		break;
 	default:
 		if (obj_type != TEE_TYPE_DATA) {
@@ -2152,6 +2202,11 @@ static TEE_Result tee_svc_cryp_obj_populate_type(
 		/* No attribute gives the size, as for a generated key */
 		o->info.objectSize = 448;
 		return TEE_SUCCESS;
+	case TEE_TYPE_ED448_PUBLIC_KEY:
+	case TEE_TYPE_ED448_KEYPAIR:
+		/* No attribute gives the size, as for a generated key */
+		o->info.objectSize = 448;
+		return TEE_SUCCESS;
 	case TEE_TYPE_DSA_PUBLIC_KEY: {
 		struct dsa_public_key *key = o->attr;
 
@@ -2500,6 +2555,31 @@ tee_svc_obj_generate_key_ed25519(struct tee_obj *o,
 }
 
 static TEE_Result
+tee_svc_obj_generate_key_ed448(struct tee_obj *o,
+			       const struct tee_cryp_obj_type_props *type_props,
+			       uint32_t key_size, const TEE_Attribute *params,
+			       uint32_t param_count)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	/* Copy the present attributes into the obj before starting */
+	res = tee_svc_cryp_obj_populate_type(o, type_props, params,
+					     param_count);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	res = crypto_acipher_gen_ed448_key(o->attr, key_size);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	/* Set bits for the generated public and private key */
+	set_attribute(o, type_props, TEE_ATTR_ED448_PRIVATE_VALUE);
+	set_attribute(o, type_props, TEE_ATTR_ED448_PUBLIC_VALUE);
+	return TEE_SUCCESS;
+}
+
+/* Also the EdDSA parameters of Ed448, GP v1.4 table 6-8 */
+static TEE_Result
 tee_svc_obj_ed25519_parse_params(const TEE_Attribute *params, size_t num_params,
 				 bool *ph_flag, const uint8_t **ctx,
 				 size_t *ctx_len)
@@ -2594,6 +2674,46 @@ tee_svc_obj_ed25519_verify(struct ed25519_public_key *key,
 	}
 
 	return crypto_acipher_ed25519_verify(key, msg, msg_len, sig, sig_len);
+}
+
+static TEE_Result
+tee_svc_obj_ed448_sign(const struct ed448_keypair *key,
+		       const uint8_t *msg, size_t msg_len,
+		       uint8_t *sig, size_t *sig_len,
+		       const TEE_Attribute *params, size_t num_params)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+	const uint8_t *ctx = NULL;
+	bool ph_flag = false;
+	size_t ctx_len = 0;
+
+	res = tee_svc_obj_ed25519_parse_params(params, num_params, &ph_flag,
+					       &ctx, &ctx_len);
+	if (res)
+		return res;
+
+	return crypto_acipher_ed448_sign(key, ph_flag, ctx, ctx_len, msg,
+					 msg_len, sig, sig_len);
+}
+
+static TEE_Result
+tee_svc_obj_ed448_verify(const struct ed448_public_key *key,
+			 const uint8_t *msg, size_t msg_len,
+			 const uint8_t *sig, size_t sig_len,
+			 const TEE_Attribute *params, size_t num_params)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+	const uint8_t *ctx = NULL;
+	bool ph_flag = false;
+	size_t ctx_len = 0;
+
+	res = tee_svc_obj_ed25519_parse_params(params, num_params, &ph_flag,
+					       &ctx, &ctx_len);
+	if (res)
+		return res;
+
+	return crypto_acipher_ed448_verify(key, ph_flag, ctx, ctx_len, msg,
+					   msg_len, sig, sig_len);
 }
 
 TEE_Result syscall_obj_generate_key(unsigned long obj, unsigned long key_size,
@@ -2738,6 +2858,13 @@ TEE_Result syscall_obj_generate_key(unsigned long obj, unsigned long key_size,
 	case TEE_TYPE_ED25519_KEYPAIR:
 		res = tee_svc_obj_generate_key_ed25519(o, type_props, key_size,
 						       params, param_count);
+		if (res != TEE_SUCCESS)
+			goto out;
+		break;
+
+	case TEE_TYPE_ED448_KEYPAIR:
+		res = tee_svc_obj_generate_key_ed448(o, type_props, key_size,
+						     params, param_count);
 		if (res != TEE_SUCCESS)
 			goto out;
 		break;
@@ -2889,6 +3016,14 @@ static TEE_Result tee_svc_cryp_check_key_type(const struct tee_obj *o,
 			req_key_type = TEE_TYPE_ED25519_PUBLIC_KEY;
 		else if (mode == TEE_MODE_SIGN)
 			req_key_type = TEE_TYPE_ED25519_KEYPAIR;
+		else
+			return TEE_ERROR_BAD_PARAMETERS;
+		break;
+	case TEE_MAIN_ALGO_ED448:
+		if (mode == TEE_MODE_VERIFY)
+			req_key_type = TEE_TYPE_ED448_PUBLIC_KEY;
+		else if (mode == TEE_MODE_SIGN)
+			req_key_type = TEE_TYPE_ED448_KEYPAIR;
 		else
 			return TEE_ERROR_BAD_PARAMETERS;
 		break;
@@ -4909,6 +5044,14 @@ TEE_Result syscall_asymm_operate(unsigned long state,
 		exit_user_access();
 		break;
 
+	case TEE_ALG_ED448:
+		enter_user_access();
+		res = tee_svc_obj_ed448_sign(o->attr, src_data, src_len,
+					     dst_data, &dlen, params,
+					     num_params);
+		exit_user_access();
+		break;
+
 	case TEE_ALG_ECDSA_SHA1:
 	case TEE_ALG_ECDSA_SHA224:
 	case TEE_ALG_ECDSA_SHA256:
@@ -5069,6 +5212,13 @@ TEE_Result syscall_asymm_verify(unsigned long state,
 		res = tee_svc_obj_ed25519_verify(o->attr, data,
 						 data_len, sig, sig_len,
 						 params, num_params);
+		exit_user_access();
+		break;
+
+	case TEE_MAIN_ALGO_ED448:
+		enter_user_access();
+		res = tee_svc_obj_ed448_verify(o->attr, data, data_len, sig,
+					       sig_len, params, num_params);
 		exit_user_access();
 		break;
 
