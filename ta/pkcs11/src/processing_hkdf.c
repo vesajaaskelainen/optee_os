@@ -17,14 +17,11 @@
 #include "processing.h"
 #include "serializer.h"
 
-/* Mirrors the strict GP HMAC type ranges from core/tee/tee_svc_cryp.c */
 struct hkdf_prf {
 	uint32_t hash_alg;
 	uint32_t block_size;
 	uint32_t hmac_alg;
 	uint32_t hmac_key_type;
-	uint32_t hmac_min_bits;
-	uint32_t hmac_max_bits;
 	uint32_t hash_len;
 };
 
@@ -43,8 +40,6 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->block_size = 64;
 		prf->hmac_alg = TEE_ALG_HMAC_MD5;
 		prf->hmac_key_type = TEE_TYPE_HMAC_MD5;
-		prf->hmac_min_bits = 64;
-		prf->hmac_max_bits = 512;
 		prf->hash_len = 16;
 		return PKCS11_CKR_OK;
 #endif
@@ -53,8 +48,6 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->block_size = 64;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA1;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA1;
-		prf->hmac_min_bits = 80;
-		prf->hmac_max_bits = 512;
 		prf->hash_len = 20;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA224:
@@ -62,8 +55,6 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->block_size = 64;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA224;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA224;
-		prf->hmac_min_bits = 112;
-		prf->hmac_max_bits = 512;
 		prf->hash_len = 28;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA256:
@@ -71,8 +62,6 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->block_size = 64;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA256;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA256;
-		prf->hmac_min_bits = 192;
-		prf->hmac_max_bits = 1024;
 		prf->hash_len = 32;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA384:
@@ -80,8 +69,6 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->block_size = 128;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA384;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA384;
-		prf->hmac_min_bits = 256;
-		prf->hmac_max_bits = 1024;
 		prf->hash_len = 48;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA512:
@@ -89,8 +76,6 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->block_size = 128;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA512;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA512;
-		prf->hmac_min_bits = 256;
-		prf->hmac_max_bits = 1024;
 		prf->hash_len = 64;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA3_224:
@@ -98,8 +83,6 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->block_size = 144;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA3_224;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA3_224;
-		prf->hmac_min_bits = 192;
-		prf->hmac_max_bits = 1024;
 		prf->hash_len = 28;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA3_256:
@@ -107,8 +90,6 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->block_size = 136;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA3_256;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA3_256;
-		prf->hmac_min_bits = 256;
-		prf->hmac_max_bits = 1024;
 		prf->hash_len = 32;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA3_384:
@@ -116,8 +97,6 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->block_size = 104;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA3_384;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA3_384;
-		prf->hmac_min_bits = 256;
-		prf->hmac_max_bits = 1024;
 		prf->hash_len = 48;
 		return PKCS11_CKR_OK;
 	case PKCS11_CKM_SHA3_512:
@@ -125,8 +104,6 @@ static enum pkcs11_rc pkcs2tee_hkdf_prf(uint32_t prf_hash_mech,
 		prf->block_size = 72;
 		prf->hmac_alg = TEE_ALG_HMAC_SHA3_512;
 		prf->hmac_key_type = TEE_TYPE_HMAC_SHA3_512;
-		prf->hmac_min_bits = 256;
-		prf->hmac_max_bits = 1024;
 		prf->hash_len = 64;
 		return PKCS11_CKR_OK;
 	default:
@@ -154,10 +131,9 @@ static TEE_Result hash_long_key(const struct hkdf_prf *prf,
 }
 
 /*
- * Keys shorter than the GP HMAC type minimum are zero-padded; per RFC
- * 2104 this yields the same MAC as the unpadded key. Keys longer than
- * the hash block, which may exceed the GP HMAC type maximum, are hashed
- * first as HMAC does: the GP maximum is at least the block size.
+ * HMAC of up to three pieces of data. A key longer than the hash block,
+ * which may exceed the largest TEE HMAC key, is hashed first as HMAC
+ * does: the TEE takes every shorter key, also an empty one.
  */
 static TEE_Result hmac_one_shot(const struct hkdf_prf *prf,
 				const uint8_t *key, size_t key_len,
@@ -171,44 +147,28 @@ static TEE_Result hmac_one_shot(const struct hkdf_prf *prf,
 	TEE_Attribute key_attr = { };
 	TEE_Result res = TEE_ERROR_GENERIC;
 	size_t out_len = prf->hash_len;
-	uint8_t padded_key[TEE_MAX_HASH_SIZE * 2] = { 0 };
-	size_t min_bytes = prf->hmac_min_bits / 8;
-	size_t effective_key_len = key_len;
-	const uint8_t *effective_key = key;
+	uint8_t hashed_key[TEE_MAX_HASH_SIZE] = { 0 };
 
 	if (key_len > prf->block_size) {
-		res = hash_long_key(prf, key, key_len, padded_key);
+		res = hash_long_key(prf, key, key_len, hashed_key);
 		if (res)
 			goto out;
-		key = padded_key;
+		key = hashed_key;
 		key_len = prf->hash_len;
-		effective_key = padded_key;
-		effective_key_len = key_len;
 	}
 
-	if (key_len * 8 > prf->hmac_max_bits)
-		return TEE_ERROR_BAD_PARAMETERS;
-
-	if (key_len < min_bytes) {
-		if (min_bytes > sizeof(padded_key))
-			return TEE_ERROR_BAD_PARAMETERS;
-		memmove(padded_key, key, key_len);
-		effective_key = padded_key;
-		effective_key_len = min_bytes;
-	}
-
+	/* The TEE takes HMAC keys of any size up to the block size */
 	res = TEE_AllocateOperation(&op, prf->hmac_alg, TEE_MODE_MAC,
-				    prf->hmac_max_bits);
+				    prf->block_size * 8);
 	if (res)
 		goto out;
 
-	res = TEE_AllocateTransientObject(prf->hmac_key_type,
-					  effective_key_len * 8, &key_obj);
+	res = TEE_AllocateTransientObject(prf->hmac_key_type, key_len * 8,
+					  &key_obj);
 	if (res)
 		goto out;
 
-	TEE_InitRefAttribute(&key_attr, TEE_ATTR_SECRET_VALUE,
-			     (void *)effective_key, effective_key_len);
+	TEE_InitRefAttribute(&key_attr, TEE_ATTR_SECRET_VALUE, key, key_len);
 	res = TEE_PopulateTransientObject(key_obj, &key_attr, 1);
 	if (res)
 		goto out;
@@ -232,7 +192,7 @@ static TEE_Result hmac_one_shot(const struct hkdf_prf *prf,
 		res = TEE_ERROR_GENERIC;
 
 out:
-	memzero_explicit(padded_key, sizeof(padded_key));
+	memzero_explicit(hashed_key, sizeof(hashed_key));
 	TEE_FreeTransientObject(key_obj);
 	TEE_FreeOperation(op);
 	return res;
