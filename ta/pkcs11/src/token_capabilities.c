@@ -184,6 +184,7 @@ static const struct pkcs11_mechachism_modes pkcs11_modes[] = {
 		  ANY_PART),
 	/* HKDF */
 	MECHANISM(PKCS11_CKM_HKDF_DERIVE, PKCS11_CKFM_DERIVE, ANY_PART),
+	MECHANISM(PKCS11_CKM_HKDF_KEY_GEN, PKCS11_CKFM_GENERATE, ANY_PART),
 };
 
 #if CFG_TEE_TA_LOG_LEVEL > 0
@@ -352,6 +353,7 @@ const struct pkcs11_mechachism_modes token_mechanism[] = {
 	TA_MECHANISM(PKCS11_CKM_SHA224_RSA_PKCS, CKFM_AUTH_NO_RECOVER),
 	TA_MECHANISM(PKCS11_CKM_SHA224_RSA_PKCS_PSS, CKFM_AUTH_NO_RECOVER),
 	TA_MECHANISM(PKCS11_CKM_HKDF_DERIVE, PKCS11_CKFM_DERIVE),
+	TA_MECHANISM(PKCS11_CKM_HKDF_KEY_GEN, PKCS11_CKFM_GENERATE),
 };
 
 /*
@@ -495,6 +497,11 @@ void pkcs11_mechanism_supported_key_sizes(uint32_t proc_id,
 		/* Field size in bits, 255 or 448: only Ed25519 supported */
 		*min_key_size = 255;
 		*max_key_size = 255;
+		break;
+	case PKCS11_CKM_HKDF_KEY_GEN:
+		/* In bytes, the size of a generic secret */
+		*min_key_size = 1;
+		*max_key_size = 512;
 		break;
 	case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
 		/* Field size in bits, 255 or 448: only curve25519 supported */

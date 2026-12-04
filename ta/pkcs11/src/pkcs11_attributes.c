@@ -573,6 +573,7 @@ static enum pkcs11_rc create_symm_key_attributes(struct obj_attrs **out,
 	case PKCS11_CKK_CHACHA20:
 	case PKCS11_CKK_AES_XTS:
 	case PKCS11_CKK_POLY1305:
+	case PKCS11_CKK_HKDF:
 	case PKCS11_CKK_MD5_HMAC:
 	case PKCS11_CKK_SHA_1_HMAC:
 	case PKCS11_CKK_SHA256_HMAC:
@@ -1141,6 +1142,7 @@ sanitize_symm_key_attributes(struct obj_attrs **temp,
 	case PKCS11_CKK_CHACHA20:
 	case PKCS11_CKK_AES_XTS:
 	case PKCS11_CKK_POLY1305:
+	case PKCS11_CKK_HKDF:
 	case PKCS11_CKK_MD5_HMAC:
 	case PKCS11_CKK_SHA_1_HMAC:
 	case PKCS11_CKK_SHA256_HMAC:
@@ -1264,6 +1266,10 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 		case PKCS11_CKM_POLY1305_KEY_GEN:
 			class = PKCS11_CKO_SECRET_KEY;
 			type = PKCS11_CKK_POLY1305;
+			break;
+		case PKCS11_CKM_HKDF_KEY_GEN:
+			class = PKCS11_CKO_SECRET_KEY;
+			type = PKCS11_CKK_HKDF;
 			break;
 		case PKCS11_CKM_PKCS5_PBKD2:
 			/* Any secret key, of the type the template gives */
@@ -1404,6 +1410,13 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 	case PKCS11_CKM_POLY1305_KEY_GEN:
 		if (get_class(temp) != PKCS11_CKO_SECRET_KEY ||
 		    get_key_type(temp) != PKCS11_CKK_POLY1305) {
+			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
+			goto out;
+		}
+		break;
+	case PKCS11_CKM_HKDF_KEY_GEN:
+		if (get_class(temp) != PKCS11_CKO_SECRET_KEY ||
+		    get_key_type(temp) != PKCS11_CKK_HKDF) {
 			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
 			goto out;
 		}
@@ -1800,6 +1813,7 @@ check_created_attrs_against_processing(uint32_t proc_id,
 	case PKCS11_CKM_AES_XTS_KEY_GEN:
 	case PKCS11_CKM_CHACHA20_KEY_GEN:
 	case PKCS11_CKM_POLY1305_KEY_GEN:
+	case PKCS11_CKM_HKDF_KEY_GEN:
 	case PKCS11_CKM_PKCS5_PBKD2:
 	case PKCS11_CKM_EC_EDWARDS_KEY_PAIR_GEN:
 	case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
@@ -1827,6 +1841,9 @@ check_created_attrs_against_processing(uint32_t proc_id,
 		break;
 	case PKCS11_CKM_POLY1305_KEY_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_POLY1305);
+		break;
+	case PKCS11_CKM_HKDF_KEY_GEN:
+		assert(get_key_type(head) == PKCS11_CKK_HKDF);
 		break;
 	case PKCS11_CKM_EC_EDWARDS_KEY_PAIR_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_EC_EDWARDS);
@@ -1871,6 +1888,9 @@ static void get_key_min_max_sizes(enum pkcs11_key_type key_type,
 		break;
 	case PKCS11_CKK_POLY1305:
 		mechanism = PKCS11_CKM_POLY1305_KEY_GEN;
+		break;
+	case PKCS11_CKK_HKDF:
+		mechanism = PKCS11_CKM_HKDF_KEY_GEN;
 		break;
 	case PKCS11_CKK_MD5_HMAC:
 		mechanism = PKCS11_CKM_MD5_HMAC;
@@ -1970,6 +1990,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 		case PKCS11_CKK_CHACHA20:
 		case PKCS11_CKK_AES_XTS:
 		case PKCS11_CKK_POLY1305:
+		case PKCS11_CKK_HKDF:
 		case PKCS11_CKK_GENERIC_SECRET:
 		case PKCS11_CKK_MD5_HMAC:
 		case PKCS11_CKK_SHA_1_HMAC:
@@ -2177,8 +2198,10 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
 			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
 
 	case PKCS11_CKM_HKDF_DERIVE:
+		/* PKCS#11 3.2 6.62.3: a CKK_HKDF or CKK_GENERIC_SECRET key */
 		if (key_class != PKCS11_CKO_SECRET_KEY ||
-		    key_type != PKCS11_CKK_GENERIC_SECRET)
+		    (key_type != PKCS11_CKK_GENERIC_SECRET &&
+		     key_type != PKCS11_CKK_HKDF))
 			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
 		break;
 
@@ -3270,6 +3293,7 @@ enum pkcs11_rc set_check_value_attr(struct obj_attrs **head)
 		case PKCS11_CKK_CHACHA20:
 		case PKCS11_CKK_AES_XTS:
 		case PKCS11_CKK_POLY1305:
+		case PKCS11_CKK_HKDF:
 		case PKCS11_CKK_GENERIC_SECRET:
 		case PKCS11_CKK_MD5_HMAC:
 		case PKCS11_CKK_SHA_1_HMAC:
