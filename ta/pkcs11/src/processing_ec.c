@@ -978,6 +978,11 @@ enum pkcs11_rc pkcs2tee_algo_ecdh(uint32_t *tee_id,
 		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 	}
 
+	if (get_key_type(obj->attributes) == PKCS11_CKK_EC_MONTGOMERY) {
+		*tee_id = TEE_ALG_X25519;
+		return PKCS11_CKR_OK;
+	}
+
 	switch (get_object_key_bit_size(obj)) {
 	case 192:
 		*tee_id = TEE_ALG_ECDH_P192;

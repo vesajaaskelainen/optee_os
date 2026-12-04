@@ -22,6 +22,7 @@
 #include "pkcs11_helpers.h"
 #include "pkcs11_token.h"
 #include "processing.h"
+#include "processing_x25519.h"
 #include "sanitize_object.h"
 #include "serializer.h"
 #include "token_capabilities.h"
@@ -793,6 +794,7 @@ static enum pkcs11_rc create_pub_key_attributes(struct obj_attrs **out,
 		break;
 	case PKCS11_CKK_EC:
 	case PKCS11_CKK_EC_EDWARDS:
+	case PKCS11_CKK_EC_MONTGOMERY:
 		mandated = ec_public_key_mandated;
 		oon = ec_public_key_opt_or_null;
 		mandated_count = ARRAY_SIZE(ec_public_key_mandated);
@@ -850,6 +852,10 @@ create_pub_key_generated_attributes(struct obj_attrs **out,
 		rc = create_pub_key_rsa_generated_attributes(out, temp,
 							     function);
 		break;
+	case PKCS11_CKK_EC_MONTGOMERY:
+		if (function == PKCS11_FUNCTION_IMPORT)
+			rc = check_x25519_key_attrs(out);
+		break;
 	default:
 		/* no-op */
 		break;
@@ -896,6 +902,7 @@ static enum pkcs11_rc create_priv_key_attributes(struct obj_attrs **out,
 		oon_count = ARRAY_SIZE(rsa_priv_key_opt_or_null);
 		break;
 	case PKCS11_CKK_EC:
+	case PKCS11_CKK_EC_MONTGOMERY:
 		mandated = ec_private_key_mandated;
 		oon = ec_private_key_opt_or_null;
 		mandated_count = ARRAY_SIZE(ec_private_key_mandated);
@@ -1105,6 +1112,10 @@ create_priv_key_hidden_attributes(struct obj_attrs **out,
 	case PKCS11_CKK_EC:
 		rc = create_ec_priv_key_hidden_attributes(out, temp, function);
 		break;
+	case PKCS11_CKK_EC_MONTGOMERY:
+		if (function == PKCS11_FUNCTION_IMPORT)
+			rc = check_x25519_key_attrs(out);
+		break;
 	default:
 		/* no-op */
 		break;
@@ -1279,6 +1290,10 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 			class = template_class;
 			type = PKCS11_CKK_EC;
 			break;
+		case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
+			class = template_class;
+			type = PKCS11_CKK_EC_MONTGOMERY;
+			break;
 		case PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN:
 			class = template_class;
 			type = PKCS11_CKK_RSA;
@@ -1417,6 +1432,14 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 		if ((get_class(temp) != PKCS11_CKO_PUBLIC_KEY &&
 		     get_class(temp) != PKCS11_CKO_PRIVATE_KEY) ||
 		    get_key_type(temp) != PKCS11_CKK_EC_EDWARDS) {
+			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
+			goto out;
+		}
+		break;
+	case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
+		if ((get_class(temp) != PKCS11_CKO_PUBLIC_KEY &&
+		     get_class(temp) != PKCS11_CKO_PRIVATE_KEY) ||
+		    get_key_type(temp) != PKCS11_CKK_EC_MONTGOMERY) {
 			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
 			goto out;
 		}
@@ -1778,6 +1801,7 @@ check_created_attrs_against_processing(uint32_t proc_id,
 	case PKCS11_CKM_POLY1305_KEY_GEN:
 	case PKCS11_CKM_PKCS5_PBKD2:
 	case PKCS11_CKM_EC_EDWARDS_KEY_PAIR_GEN:
+	case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 	case PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN:
 		assert(check_attr_bval(proc_id, head, PKCS11_CKA_LOCAL, true));
@@ -1805,6 +1829,9 @@ check_created_attrs_against_processing(uint32_t proc_id,
 		break;
 	case PKCS11_CKM_EC_EDWARDS_KEY_PAIR_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_EC_EDWARDS);
+		break;
+	case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
+		assert(get_key_type(head) == PKCS11_CKK_EC_MONTGOMERY);
 		break;
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_EC);
@@ -1976,6 +2003,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 			break;
 		case PKCS11_CKK_EC:
 		case PKCS11_CKK_EC_EDWARDS:
+		case PKCS11_CKK_EC_MONTGOMERY:
 			break;
 		default:
 			return PKCS11_CKR_TEMPLATE_INCONSISTENT;
@@ -1986,6 +2014,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 		case PKCS11_CKK_RSA:
 		case PKCS11_CKK_EC:
 		case PKCS11_CKK_EC_EDWARDS:
+		case PKCS11_CKK_EC_MONTGOMERY:
 			break;
 		default:
 			return PKCS11_CKR_TEMPLATE_INCONSISTENT;
@@ -1999,6 +2028,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 	switch (get_key_type(key1)) {
 	case PKCS11_CKK_EC:
 	case PKCS11_CKK_EC_EDWARDS:
+	case PKCS11_CKK_EC_MONTGOMERY:
 		return PKCS11_CKR_OK;
 	default:
 		break;
@@ -2268,7 +2298,9 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
 	case PKCS11_CKM_ECDSA_SHA384:
 	case PKCS11_CKM_ECDSA_SHA512:
 	case PKCS11_CKM_ECDH1_DERIVE:
-		if (key_type != PKCS11_CKK_EC) {
+		if (key_type != PKCS11_CKK_EC &&
+		    (proc_id != PKCS11_CKM_ECDH1_DERIVE ||
+		     key_type != PKCS11_CKK_EC_MONTGOMERY)) {
 			EMSG("Invalid key %s for mechanism %s",
 			     id2str_type(key_type, key_class),
 			     id2str_proc(proc_id));
