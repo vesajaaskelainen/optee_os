@@ -649,6 +649,29 @@ static enum pkcs11_rc find_ctx_add(struct pkcs11_find_objects *find_ctx,
 	return PKCS11_CKR_OK;
 }
 
+/*
+ * An object matches a search template if each attribute matches, and is
+ * one the caller may read: a search with a sensitive value, CKA_VALUE of
+ * a sensitive key say, must not tell whether it is that value.
+ */
+static bool object_matches_template(struct pkcs11_object *obj,
+				    struct obj_attrs *req_attrs)
+{
+	unsigned char *cur = req_attrs->attrs;
+	size_t n = 0;
+
+	for (n = 0; n < req_attrs->attrs_count; n++) {
+		struct pkcs11_attribute_head head = { };
+
+		TEE_MemMove(&head, cur, sizeof(head));
+		if (!attribute_is_exportable(&head, obj))
+			return false;
+		cur += sizeof(head) + head.size;
+	}
+
+	return attributes_match_reference(obj->attributes, req_attrs);
+}
+
 enum pkcs11_rc entry_find_objects_init(struct pkcs11_client *client,
 				       uint32_t ptypes, TEE_Param *params)
 {
@@ -731,8 +754,7 @@ enum pkcs11_rc entry_find_objects_init(struct pkcs11_client *client,
 			if (obj->token)
 				continue;
 
-			if (!attributes_match_reference(obj->attributes,
-							req_attrs))
+			if (!object_matches_template(obj, req_attrs))
 				continue;
 
 			rc = find_ctx_add(find_ctx,
@@ -762,7 +784,7 @@ enum pkcs11_rc entry_find_objects_init(struct pkcs11_client *client,
 		if (!obj->attributes ||
 		    check_access_attrs_against_token(session,
 						     obj->attributes) ||
-		    !attributes_match_reference(obj->attributes, req_attrs)) {
+		    !object_matches_template(obj, req_attrs)) {
 			if (new_load)
 				release_persistent_object_attributes(obj);
 
@@ -788,7 +810,7 @@ enum pkcs11_rc entry_find_objects_init(struct pkcs11_client *client,
 	LIST_FOREACH(obj, &session->token->profile_objects, link) {
 		uint32_t handle = 0;
 
-		if (!attributes_match_reference(obj->attributes, req_attrs))
+		if (!object_matches_template(obj, req_attrs))
 			continue;
 
 		handle = pkcs11_object2handle(obj, session);
