@@ -13,6 +13,13 @@ CFG_PKCS11_TA_TOKEN_COUNT ?= 3
 # When enabled, embed support for object checksum value computation
 CFG_PKCS11_TA_CHECK_VALUE_ATTRIBUTE ?= y
 
+# When enabled, offer the mechanisms of legacy algorithms, which no new
+# design should use: the MD5 digest, HMAC and RSA signature mechanisms
+# (CKM_MD5, CKM_MD5_HMAC, CKM_MD5_HMAC_GENERAL, CKM_MD5_RSA_PKCS) and MD5
+# as HKDF pseudo-random function. Enable only for existing clients that
+# need them.
+CFG_PKCS11_TA_LEGACY_CRYPTO ?= n
+
 # When enabled, embed support for CKM_RSA_X_509 (a.k.a. Raw RSA) ciphering
 # and authentication. The feature can be needed for some TLS v1.2 connections.
 # Raw RSA can be unsafe if client uses a weak clear data padding scheme.
