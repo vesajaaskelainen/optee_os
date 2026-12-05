@@ -1065,6 +1065,18 @@ create_ec_priv_key_hidden_attributes(struct obj_attrs **out,
 	case TEE_ECC_CURVE_NIST_P521:
 		ec_curve = MBEDTLS_ECP_DP_SECP521R1;
 		break;
+	case TEE_ECC_CURVE_BSI_P256r1:
+		ec_curve = MBEDTLS_ECP_DP_BP256R1;
+		break;
+	case TEE_ECC_CURVE_BSI_P384r1:
+		ec_curve = MBEDTLS_ECP_DP_BP384R1;
+		break;
+	case TEE_ECC_CURVE_BSI_P512r1:
+		ec_curve = MBEDTLS_ECP_DP_BP512R1;
+		break;
+	case TEE_ECC_CURVE_SEC_P256k1:
+		ec_curve = MBEDTLS_ECP_DP_SECP256K1;
+		break;
 	default:
 		EMSG("Failed to map EC_PARAMS to supported curve");
 		return PKCS11_CKR_CURVE_NOT_SUPPORTED;
