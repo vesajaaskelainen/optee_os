@@ -293,6 +293,23 @@ enum pkcs11_rc generate_ec_keys(struct pkcs11_attribute_head *proc_params,
 				struct obj_attrs **pub_head,
 				struct obj_attrs **priv_head);
 
+/*
+ * eddsa_tee_type() - TEE key type of an Edwards key
+ * @obj: the CKK_EC_EDWARDS key
+ * @tee_type: output TEE_TYPE_ED25519_* or TEE_TYPE_ED448_*
+ */
+enum pkcs11_rc eddsa_tee_type(struct pkcs11_object *obj, uint32_t *tee_type);
+
+/*
+ * pkcs2tee_algo_eddsa() - TEE algorithm of CKM_EDDSA with a key
+ * @tee_id: output TEE_ALG_ED25519 or TEE_ALG_ED448
+ * @proc_params: the serialized CK_EDDSA_PARAMS
+ * @obj: the CKK_EC_EDWARDS key
+ */
+enum pkcs11_rc pkcs2tee_algo_eddsa(uint32_t *tee_id,
+				   struct pkcs11_attribute_head *proc_params,
+				   struct pkcs11_object *obj);
+
 enum pkcs11_rc generate_eddsa_keys(struct pkcs11_attribute_head *proc_params,
 				   struct obj_attrs **pub_head,
 				   struct obj_attrs **priv_head);

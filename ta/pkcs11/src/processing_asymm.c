@@ -169,6 +169,9 @@ pkcs2tee_algorithm(uint32_t *tee_id, uint32_t *tee_hash_id,
 	case PKCS11_CKM_ECDSA_SHA512:
 		rc = pkcs2tee_algo_ecdsa(tee_id, proc_params, obj);
 		break;
+	case PKCS11_CKM_EDDSA:
+		rc = pkcs2tee_algo_eddsa(tee_id, proc_params, obj);
+		break;
 	case PKCS11_CKM_ECDH1_DERIVE:
 		rc = pkcs2tee_algo_ecdh(tee_id, proc_params, obj);
 		break;
@@ -227,11 +230,7 @@ static enum pkcs11_rc pkcs2tee_key_type(uint32_t *tee_type,
 			*tee_type = TEE_TYPE_RSA_PUBLIC_KEY;
 		break;
 	case PKCS11_CKK_EC_EDWARDS:
-		if (class == PKCS11_CKO_PRIVATE_KEY)
-			*tee_type = TEE_TYPE_ED25519_KEYPAIR;
-		else
-			*tee_type = TEE_TYPE_ED25519_PUBLIC_KEY;
-		break;
+		return eddsa_tee_type(obj, tee_type);
 	case PKCS11_CKK_EC_MONTGOMERY:
 		/* X25519 or X448 derivation, with a private key, is the use */
 		if (class != PKCS11_CKO_PRIVATE_KEY)
@@ -382,9 +381,11 @@ static enum pkcs11_rc load_tee_key(struct pkcs11_session *session,
 			}
 			break;
 		case PKCS11_CKK_EC_EDWARDS:
-			assert((obj->key_type == TEE_TYPE_ED25519_PUBLIC_KEY &&
+			assert(((obj->key_type == TEE_TYPE_ED25519_PUBLIC_KEY ||
+				 obj->key_type == TEE_TYPE_ED448_PUBLIC_KEY) &&
 				class == PKCS11_CKO_PUBLIC_KEY) ||
-			       (obj->key_type == TEE_TYPE_ED25519_KEYPAIR &&
+			       ((obj->key_type == TEE_TYPE_ED25519_KEYPAIR ||
+				 obj->key_type == TEE_TYPE_ED448_KEYPAIR) &&
 				class == PKCS11_CKO_PRIVATE_KEY));
 			goto key_ready;
 		case PKCS11_CKK_EC_MONTGOMERY:
@@ -544,23 +545,37 @@ init_tee_operation(struct pkcs11_session *session,
 	return rc;
 }
 
-/* Ed25519ph: the SHA-512 of the data, RFC 8032 section 5.1 */
-static enum pkcs11_rc eddsa_prehash(const void *data, size_t size,
-				    void **hash, size_t *hash_size)
+/*
+ * The pre-hashed message of Ed25519ph, the SHA-512 of the data, or of
+ * Ed448ph, 64 bytes of SHAKE256 of the data (RFC 8032 sections 5.1, 5.2)
+ */
+static enum pkcs11_rc eddsa_prehash(uint32_t tee_algo, const void *data,
+				    size_t size, void **hash,
+				    size_t *hash_size)
 {
 	TEE_OperationHandle op = TEE_HANDLE_NULL;
 	TEE_Result res = TEE_ERROR_GENERIC;
+	uint32_t hash_algo = TEE_ALG_SHA512;
 
-	*hash_size = TEE_SHA512_HASH_SIZE;
+	if (tee_algo == TEE_ALG_ED448)
+		hash_algo = TEE_ALG_SHAKE256;
+
+	*hash_size = 64;
 	*hash = TEE_Malloc(*hash_size, 0);
 	if (!*hash)
 		return PKCS11_CKR_DEVICE_MEMORY;
 
-	res = TEE_AllocateOperation(&op, TEE_ALG_SHA512, TEE_MODE_DIGEST, 0);
-	if (!res) {
+	res = TEE_AllocateOperation(&op, hash_algo, TEE_MODE_DIGEST, 0);
+	if (res)
+		return tee2pkcs_error(res);
+
+	if (hash_algo == TEE_ALG_SHAKE256) {
+		TEE_DigestUpdate(op, data, size);
+		res = TEE_DigestExtract(op, *hash, hash_size);
+	} else {
 		res = TEE_DigestDoFinal(op, data, size, *hash, hash_size);
-		TEE_FreeOperation(op);
 	}
+	TEE_FreeOperation(op);
 
 	return tee2pkcs_error(res);
 }
@@ -624,6 +639,7 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 	struct rsa_pss_processing_ctx *rsa_pss_ctx = NULL;
 	struct eddsa_processing_ctx *eddsa_ctx = NULL;
 	struct mldsa_processing_ctx *mldsa_ctx = NULL;
+	TEE_OperationInfo op_info = { };
 	size_t sz = 0;
 
 	if (TEE_PARAM_TYPE_GET(ptypes, 1) == TEE_PARAM_TYPE_MEMREF_INPUT) {
@@ -946,7 +962,9 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 		if (!eddsa_ctx->flag)
 			break;
 
-		rc = eddsa_prehash(in_buf, in_size, &hash_buf, &hash_size);
+		TEE_GetOperationInfo(proc->tee_op_handle, &op_info);
+		rc = eddsa_prehash(op_info.algorithm, in_buf, in_size,
+				   &hash_buf, &hash_size);
 		if (rc)
 			goto out;
 
@@ -1029,8 +1047,12 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 		}
 		break;
 	case PKCS11_CKM_EDDSA:
-		/* Ed25519 (the only EdDSA curve supported): R || S, 64 bytes */
-		if (function == PKCS11_FUNCTION_VERIFY && in2_size != 64) {
+		/* R || S: 64 bytes for Ed25519, 114 for Ed448 (RFC 8032) */
+		TEE_GetOperationInfo(proc->tee_op_handle, &op_info);
+		sz = 64;
+		if (op_info.algorithm == TEE_ALG_ED448)
+			sz = 114;
+		if (function == PKCS11_FUNCTION_VERIFY && in2_size != sz) {
 			rc = PKCS11_CKR_SIGNATURE_LEN_RANGE;
 			goto out;
 		}

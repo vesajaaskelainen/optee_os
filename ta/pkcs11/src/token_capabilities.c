@@ -551,9 +551,12 @@ void pkcs11_mechanism_supported_key_sizes(uint32_t proc_id,
 		break;
 	case PKCS11_CKM_EC_EDWARDS_KEY_PAIR_GEN:
 	case PKCS11_CKM_EDDSA:
-		/* Field size in bits, 255 or 448: only Ed25519 supported */
+		/* Field size in bits: 255 for Ed25519, 448 for Ed448 */
 		*min_key_size = 255;
 		*max_key_size = 255;
+		if (!TEE_IsAlgorithmSupported(TEE_ALG_ED448,
+					      TEE_ECC_CURVE_448))
+			*max_key_size = 448;
 		break;
 	case PKCS11_CKM_HKDF_KEY_GEN:
 		/* In bytes, the size of a generic secret */
