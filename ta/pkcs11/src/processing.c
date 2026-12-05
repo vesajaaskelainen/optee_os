@@ -178,11 +178,20 @@ size_t get_object_key_bit_size(struct pkcs11_object *obj)
 
 		return ec_params2tee_keysize(a_ptr, a_size);
 	case PKCS11_CKK_EC_EDWARDS:
+		/* 256 for Ed25519, 448 for Ed448: not the size of the keys */
+		if (!get_attribute_ptr(attrs, PKCS11_CKA_EC_PARAMS,
+				       &a_ptr, &a_size) && a_ptr)
+			return ec_params2tee_keysize(a_ptr, a_size);
+
+		/* A private key imported without CKA_EC_PARAMS */
 		if (get_attribute_ptr(attrs, PKCS11_CKA_EC_POINT, NULL,
 				      &a_size))
 			return 0;
-
-		return a_size * 8;
+		if (a_size == 32)
+			return 256;
+		if (a_size == 57)
+			return 448;
+		return 0;
 	case PKCS11_CKK_EC_MONTGOMERY:
 		if (get_attribute_ptr(attrs, PKCS11_CKA_EC_PARAMS,
 				      &a_ptr, &a_size) || !a_ptr)

@@ -262,6 +262,25 @@ static const uint8_t ed25519_oid_der[] = {
 	0x47, 0x0f, 0x01,
 };
 
+/* OID 1.3.101.112 id-Ed25519 and 1.3.101.113 id-Ed448 (RFC 8410) */
+static const uint8_t ed25519_rfc8410_name_der[] = {
+	0x13, 0x0c, 'e', 'd', 'w', 'a', 'r', 'd', 's',
+	'2', '5', '5', '1', '9',
+};
+
+static const uint8_t ed25519_rfc8410_oid_der[] = {
+	0x06, 0x03, 0x2b, 0x65, 0x70,
+};
+
+static const uint8_t ed448_name_der[] = {
+	0x13, 0x0a, 'e', 'd', 'w', 'a', 'r', 'd', 's',
+	'4', '4', '8',
+};
+
+static const uint8_t ed448_oid_der[] = {
+	0x06, 0x03, 0x2b, 0x65, 0x71,
+};
+
 struct supported_ecc_curve {
 	const uint8_t *oid_der;
 	size_t oid_size;
@@ -292,6 +311,8 @@ static const struct supported_ecc_curve ec_curve_param[] = {
 	ECC_CURVE(TEE_ECC_CURVE_NIST_P384, 384, secp384r1),
 	ECC_CURVE(TEE_ECC_CURVE_NIST_P521, 521, secp521r1),
 	ECC_CURVE(TEE_ECC_CURVE_25519, 256, ed25519),
+	ECC_CURVE(TEE_ECC_CURVE_25519, 256, ed25519_rfc8410),
+	ECC_CURVE(TEE_ECC_CURVE_448, 448, ed448),
 };
 
 static const struct supported_ecc_curve *get_curve(void *attr, size_t size)
@@ -360,10 +381,143 @@ static bool tee_curve_is_ec_edwards(uint32_t tee_id)
 {
 	switch (tee_id) {
 	case TEE_ECC_CURVE_25519:
+	case TEE_ECC_CURVE_448:
 		return true;
 	default:
 		return false;
 	}
+}
+
+/* TEE identifiers of the keys of an Edwards curve */
+struct edwards_tee_ids {
+	uint32_t keypair_type;
+	uint32_t public_type;
+	uint32_t attr_priv;
+	uint32_t attr_pub;
+	uint32_t algo;
+};
+
+static const struct edwards_tee_ids ed25519_tee_ids = {
+	.keypair_type = TEE_TYPE_ED25519_KEYPAIR,
+	.public_type = TEE_TYPE_ED25519_PUBLIC_KEY,
+	.attr_priv = TEE_ATTR_ED25519_PRIVATE_VALUE,
+	.attr_pub = TEE_ATTR_ED25519_PUBLIC_VALUE,
+	.algo = TEE_ALG_ED25519,
+};
+
+static const struct edwards_tee_ids ed448_tee_ids = {
+	.keypair_type = TEE_TYPE_ED448_KEYPAIR,
+	.public_type = TEE_TYPE_ED448_PUBLIC_KEY,
+	.attr_priv = TEE_ATTR_ED448_PRIVATE_VALUE,
+	.attr_pub = TEE_ATTR_ED448_PUBLIC_VALUE,
+	.algo = TEE_ALG_ED448,
+};
+
+/* The curve of an Edwards key, NULL if the TEE does not support it */
+static const struct edwards_tee_ids *
+edwards_tee_ids(void *ec_params, size_t size, bool *rfc8410)
+{
+	const struct supported_ecc_curve *curve = get_curve(ec_params, size);
+	const struct edwards_tee_ids *ids = NULL;
+
+	if (!curve)
+		return NULL;
+
+	switch (curve->tee_id) {
+	case TEE_ECC_CURVE_25519:
+		ids = &ed25519_tee_ids;
+		break;
+	case TEE_ECC_CURVE_448:
+		ids = &ed448_tee_ids;
+		break;
+	default:
+		return NULL;
+	}
+
+	if (TEE_IsAlgorithmSupported(ids->algo, curve->tee_id))
+		return NULL;
+
+	/* A curve named by the OID of RFC 8410 is pure EdDSA only */
+	if (rfc8410)
+		*rfc8410 = curve->oid_size == 5 && size == curve->oid_size;
+
+	return ids;
+}
+
+static const struct edwards_tee_ids *
+edwards_object_tee_ids(struct obj_attrs *head, bool *rfc8410)
+{
+	void *a_ptr = NULL;
+	uint32_t a_size = 0;
+
+	if (!get_attribute_ptr(head, PKCS11_CKA_EC_PARAMS, &a_ptr, &a_size) &&
+	    a_ptr)
+		return edwards_tee_ids(a_ptr, a_size, rfc8410);
+
+	/*
+	 * A private key imported without CKA_EC_PARAMS, which the TA has
+	 * accepted for Ed25519: the size of its public value tells the curve.
+	 */
+	if (rfc8410)
+		*rfc8410 = false;
+	if (get_attribute_ptr(head, PKCS11_CKA_EC_POINT, NULL, &a_size))
+		return NULL;
+	if (a_size == 32)
+		return &ed25519_tee_ids;
+	if (a_size == 57 &&
+	    !TEE_IsAlgorithmSupported(TEE_ALG_ED448, TEE_ECC_CURVE_448))
+		return &ed448_tee_ids;
+
+	return NULL;
+}
+
+enum pkcs11_rc eddsa_tee_type(struct pkcs11_object *obj, uint32_t *tee_type)
+{
+	const struct edwards_tee_ids *ids = NULL;
+
+	ids = edwards_object_tee_ids(obj->attributes, NULL);
+	if (!ids)
+		return PKCS11_CKR_CURVE_NOT_SUPPORTED;
+
+	if (get_class(obj->attributes) == PKCS11_CKO_PRIVATE_KEY)
+		*tee_type = ids->keypair_type;
+	else
+		*tee_type = ids->public_type;
+
+	return PKCS11_CKR_OK;
+}
+
+enum pkcs11_rc pkcs2tee_algo_eddsa(uint32_t *tee_id,
+				   struct pkcs11_attribute_head *proc_params,
+				   struct pkcs11_object *obj)
+{
+	const struct edwards_tee_ids *ids = NULL;
+	struct serialargs args = { };
+	bool rfc8410 = false;
+	uint32_t flag = 0;
+	uint32_t ctx_len = 0;
+
+	ids = edwards_object_tee_ids(obj->attributes, &rfc8410);
+	if (!ids)
+		return PKCS11_CKR_CURVE_NOT_SUPPORTED;
+
+	*tee_id = ids->algo;
+
+	if (!rfc8410)
+		return PKCS11_CKR_OK;
+
+	/*
+	 * PKCS#11 3.2 section 6.3.14: for a curve of RFC 8410 the scheme is
+	 * pure EdDSA, without pre-hash or context.
+	 */
+	serialargs_init(&args, proc_params->data, proc_params->size);
+	if (serialargs_get_u32(&args, &flag) ||
+	    serialargs_get_u32(&args, &ctx_len))
+		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
+	if (flag || ctx_len)
+		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
+
+	return PKCS11_CKR_OK;
 }
 
 enum pkcs11_rc load_tee_ec_key_attrs(TEE_Attribute **tee_attrs,
@@ -698,8 +852,13 @@ enum pkcs11_rc load_tee_eddsa_key_attrs(TEE_Attribute **tee_attrs,
 	TEE_Attribute *attrs = NULL;
 	size_t count = 0;
 	enum pkcs11_rc rc = PKCS11_CKR_GENERAL_ERROR;
+	const struct edwards_tee_ids *ids = NULL;
 
 	assert(get_key_type(obj->attributes) == PKCS11_CKK_EC_EDWARDS);
+
+	ids = edwards_object_tee_ids(obj->attributes, NULL);
+	if (!ids)
+		return PKCS11_CKR_CURVE_NOT_SUPPORTED;
 
 	switch (get_class(obj->attributes)) {
 	case PKCS11_CKO_PUBLIC_KEY:
@@ -709,7 +868,7 @@ enum pkcs11_rc load_tee_eddsa_key_attrs(TEE_Attribute **tee_attrs,
 			return PKCS11_CKR_DEVICE_MEMORY;
 
 		if (pkcs2tee_load_attr(&attrs[count],
-				       TEE_ATTR_ED25519_PUBLIC_VALUE,
+				       ids->attr_pub,
 				       obj, PKCS11_CKA_EC_POINT))
 			count++;
 
@@ -725,12 +884,12 @@ enum pkcs11_rc load_tee_eddsa_key_attrs(TEE_Attribute **tee_attrs,
 			return PKCS11_CKR_DEVICE_MEMORY;
 
 		if (pkcs2tee_load_attr(&attrs[count],
-				       TEE_ATTR_ED25519_PRIVATE_VALUE,
+				       ids->attr_priv,
 				       obj, PKCS11_CKA_VALUE))
 			count++;
 
 		if (pkcs2tee_load_attr(&attrs[count],
-				       TEE_ATTR_ED25519_PUBLIC_VALUE,
+				       ids->attr_pub,
 				       obj, PKCS11_CKA_EC_POINT))
 			count++;
 
@@ -764,6 +923,7 @@ enum pkcs11_rc generate_eddsa_keys(struct pkcs11_attribute_head *proc_params,
 	uint32_t tee_size = 0;
 	TEE_ObjectHandle tee_obj = TEE_HANDLE_NULL;
 	TEE_Result res = TEE_ERROR_GENERIC;
+	const struct edwards_tee_ids *ids = NULL;
 
 	if (!proc_params || !*pub_head || !*priv_head)
 		return PKCS11_CKR_TEMPLATE_INCONSISTENT;
@@ -791,7 +951,11 @@ enum pkcs11_rc generate_eddsa_keys(struct pkcs11_attribute_head *proc_params,
 	if (!tee_curve_is_ec_edwards(ec_params2tee_curve(a_ptr, a_size)))
 		return PKCS11_CKR_CURVE_NOT_SUPPORTED;
 
-	res = TEE_AllocateTransientObject(TEE_TYPE_ED25519_KEYPAIR, tee_size,
+	ids = edwards_tee_ids(a_ptr, a_size, NULL);
+	if (!ids)
+		return PKCS11_CKR_CURVE_NOT_SUPPORTED;
+
+	res = TEE_AllocateTransientObject(ids->keypair_type, tee_size,
 					  &tee_obj);
 	if (res) {
 		EMSG("Transient alloc failed with %#"PRIx32, res);
@@ -816,17 +980,17 @@ enum pkcs11_rc generate_eddsa_keys(struct pkcs11_attribute_head *proc_params,
 		goto out;
 
 	rc = tee2pkcs_add_attribute(priv_head, PKCS11_CKA_VALUE,
-				    tee_obj, TEE_ATTR_ED25519_PRIVATE_VALUE);
+				    tee_obj, ids->attr_priv);
 	if (rc)
 		goto out;
 
 	rc = tee2pkcs_add_attribute(priv_head, PKCS11_CKA_EC_POINT,
-				    tee_obj, TEE_ATTR_ED25519_PUBLIC_VALUE);
+				    tee_obj, ids->attr_pub);
 	if (rc)
 		goto out;
 
 	rc = tee2pkcs_add_attribute(pub_head, PKCS11_CKA_EC_POINT,
-				    tee_obj, TEE_ATTR_ED25519_PUBLIC_VALUE);
+				    tee_obj, ids->attr_pub);
 
 out:
 	if (tee_obj != TEE_HANDLE_NULL)
