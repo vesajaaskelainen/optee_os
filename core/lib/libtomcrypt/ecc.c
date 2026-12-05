@@ -124,6 +124,34 @@ static TEE_Result ecc_get_curve_info(uint32_t curve, uint32_t algo,
 		if (!ecc_algo_is_generic(algo))
 			return TEE_ERROR_BAD_PARAMETERS;
 		break;
+	case TEE_ECC_CURVE_BSI_P256r1:
+		size_bits = 256;
+		size_bytes = 32;
+		name = "BRAINPOOLP256R1";
+		if (!ecc_algo_is_generic(algo))
+			return TEE_ERROR_BAD_PARAMETERS;
+		break;
+	case TEE_ECC_CURVE_BSI_P384r1:
+		size_bits = 384;
+		size_bytes = 48;
+		name = "BRAINPOOLP384R1";
+		if (!ecc_algo_is_generic(algo))
+			return TEE_ERROR_BAD_PARAMETERS;
+		break;
+	case TEE_ECC_CURVE_BSI_P512r1:
+		size_bits = 512;
+		size_bytes = 64;
+		name = "BRAINPOOLP512R1";
+		if (!ecc_algo_is_generic(algo))
+			return TEE_ERROR_BAD_PARAMETERS;
+		break;
+	case TEE_ECC_CURVE_SEC_P256k1:
+		size_bits = 256;
+		size_bytes = 32;
+		name = "SECP256K1";
+		if (!ecc_algo_is_generic(algo))
+			return TEE_ERROR_BAD_PARAMETERS;
+		break;
 	case TEE_ECC_CURVE_SM2:
 		size_bits = 256;
 		size_bytes = 32;
