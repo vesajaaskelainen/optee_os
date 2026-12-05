@@ -42,6 +42,29 @@ out:
 }
 
 /*
+ * The algorithms of the generic curves: ECDSA with any hash and ECDH. GP TEE
+ * Internal Core API v1.4 table B-2: "ECDSA algorithm identifiers should be
+ * tied to the size of the digest, not the key". The digest is not checked
+ * against the size of the hash of @algo: it is truncated to the size of the
+ * curve (FIPS 186-5), as raw ECDSA of PKCS#11 needs.
+ */
+static bool ecc_algo_is_generic(uint32_t algo)
+{
+	switch (algo) {
+	case 0:
+	case TEE_ALG_ECDSA_SHA1:
+	case TEE_ALG_ECDSA_SHA224:
+	case TEE_ALG_ECDSA_SHA256:
+	case TEE_ALG_ECDSA_SHA384:
+	case TEE_ALG_ECDSA_SHA512:
+	case TEE_ALG_ECDH_DERIVE_SHARED_SECRET:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/*
  * For a given TEE @curve, return key size and LTC curve name. Also check that
  * @algo is compatible with this curve.
  * @curve: TEE_ECC_CURVE_NIST_P192, ...
@@ -70,40 +93,35 @@ static TEE_Result ecc_get_curve_info(uint32_t curve, uint32_t algo,
 		size_bits = 192;
 		size_bytes = 24;
 		name = "NISTP192";
-		if ((algo != 0) && (algo != TEE_ALG_ECDSA_SHA1) &&
-		    (algo != TEE_ALG_ECDH_DERIVE_SHARED_SECRET))
+		if (!ecc_algo_is_generic(algo))
 			return TEE_ERROR_BAD_PARAMETERS;
 		break;
 	case TEE_ECC_CURVE_NIST_P224:
 		size_bits = 224;
 		size_bytes = 28;
 		name = "NISTP224";
-		if ((algo != 0) && (algo != TEE_ALG_ECDSA_SHA224) &&
-		    (algo != TEE_ALG_ECDH_DERIVE_SHARED_SECRET))
+		if (!ecc_algo_is_generic(algo))
 			return TEE_ERROR_BAD_PARAMETERS;
 		break;
 	case TEE_ECC_CURVE_NIST_P256:
 		size_bits = 256;
 		size_bytes = 32;
 		name = "NISTP256";
-		if ((algo != 0) && (algo != TEE_ALG_ECDSA_SHA256) &&
-		    (algo != TEE_ALG_ECDH_DERIVE_SHARED_SECRET))
+		if (!ecc_algo_is_generic(algo))
 			return TEE_ERROR_BAD_PARAMETERS;
 		break;
 	case TEE_ECC_CURVE_NIST_P384:
 		size_bits = 384;
 		size_bytes = 48;
 		name = "NISTP384";
-		if ((algo != 0) && (algo != TEE_ALG_ECDSA_SHA384) &&
-		    (algo != TEE_ALG_ECDH_DERIVE_SHARED_SECRET))
+		if (!ecc_algo_is_generic(algo))
 			return TEE_ERROR_BAD_PARAMETERS;
 		break;
 	case TEE_ECC_CURVE_NIST_P521:
 		size_bits = 521;
 		size_bytes = 66;
 		name = "NISTP521";
-		if ((algo != 0) && (algo != TEE_ALG_ECDSA_SHA512) &&
-		    (algo != TEE_ALG_ECDH_DERIVE_SHARED_SECRET))
+		if (!ecc_algo_is_generic(algo))
 			return TEE_ERROR_BAD_PARAMETERS;
 		break;
 	case TEE_ECC_CURVE_SM2:
