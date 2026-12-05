@@ -50,6 +50,7 @@
 #define TEE_MAIN_ALGO_SHAKE256   0xC4 /* OP-TEE extension */
 #define TEE_MAIN_ALGO_X448	 0x49
 #define TEE_MAIN_ALGO_ED448	 0x48 /* From TEE_TYPE_ED448_KEYPAIR */
+#define TEE_MAIN_ALGO_SLHDSA	 0x52
 #define TEE_MAIN_ALGO_MLDSA	 0x53
 #define TEE_MAIN_ALGO_MLKEM	 0x55
 
@@ -86,7 +87,7 @@ static inline uint32_t __tee_alg_get_class(uint32_t algo)
 	if (algo == TEE_ALG_RSAES_PKCS1_OAEP_MGF1_MD5)
 		return TEE_OPERATION_ASYMMETRIC_CIPHER;
 	/* GP v1.4 assigns PQC algorithms IDs in the digest class */
-	if (algo == TEE_ALG_MLDSA)
+	if (algo == TEE_ALG_MLDSA || algo == TEE_ALG_SLHDSA)
 		return TEE_OPERATION_ASYMMETRIC_SIGNATURE;
 	/*
 	 * One algorithm for two classes: TEE_OPERATION_DECAPSULATE is
@@ -143,6 +144,8 @@ static inline uint32_t __tee_alg_get_main_alg(uint32_t algo)
 		return TEE_MAIN_ALGO_POLY1305;
 	case TEE_ALG_MLDSA:
 		return TEE_MAIN_ALGO_MLDSA;
+	case TEE_ALG_SLHDSA:
+		return TEE_MAIN_ALGO_SLHDSA;
 	case TEE_ALG_MLKEM:
 		return TEE_MAIN_ALGO_MLKEM;
 	default:
@@ -201,8 +204,10 @@ static inline uint32_t __tee_alg_get_key_type(uint32_t algo, bool with_priv)
  * ML-KEM seed and the SLH-DSA public seed IDs that have TEE_ATTR_FLAG_VALUE
  * set although they hold binary data, and TEE_ATTR_FLAG_PUBLIC set on the
  * ML-DSA and ML-KEM private values and the ML-KEM seed although the
- * specification lists them as protected. Use these helpers instead of
- * testing the flags directly.
+ * specification lists them as protected. The SLH-DSA root, half of the
+ * public key, is listed as protected and has TEE_ATTR_FLAG_PUBLIC clear:
+ * OP-TEE treats it as public. Use these helpers instead of testing the
+ * flags directly.
  */
 static inline bool __tee_attr_is_value(uint32_t attr_id)
 {
@@ -226,6 +231,8 @@ static inline bool __tee_attr_is_public(uint32_t attr_id)
 	case TEE_ATTR_MLKEM_PRIVATE_VALUE:
 	case TEE_ATTR_MLKEM_SEED:
 		return false;
+	case TEE_ATTR_SLHDSA_ROOT:
+		return true;
 	default:
 		return attr_id & TEE_ATTR_FLAG_PUBLIC;
 	}

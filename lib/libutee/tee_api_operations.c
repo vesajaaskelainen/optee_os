@@ -176,6 +176,12 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 			return TEE_ERROR_NOT_SUPPORTED;
 		break;
 
+	case TEE_ALG_SLHDSA:
+		if (maxKeySize != 128 && maxKeySize != 192 &&
+		    maxKeySize != 256)
+			return TEE_ERROR_NOT_SUPPORTED;
+		break;
+
 	case TEE_ALG_MLKEM:
 		if (maxKeySize != 512 && maxKeySize != 768 &&
 		    maxKeySize != 1024)
@@ -262,6 +268,7 @@ TEE_Result TEE_AllocateOperation(TEE_OperationHandle *operation,
 	case TEE_ALG_ED25519:
 	case TEE_ALG_ED448:
 	case TEE_ALG_MLDSA:
+	case TEE_ALG_SLHDSA:
 		if (mode == TEE_MODE_SIGN) {
 			with_private_key = true;
 			req_key_usage = TEE_USAGE_SIGN;
@@ -3636,6 +3643,10 @@ TEE_Result TEE_IsAlgorithmSupported(uint32_t alg, uint32_t element)
 	}
 	if (IS_ENABLED(CFG_CRYPTO_MLKEM)) {
 		if (alg == TEE_ALG_MLKEM)
+			goto check_element_none;
+	}
+	if (IS_ENABLED(CFG_CRYPTO_SLHDSA)) {
+		if (alg == TEE_ALG_SLHDSA)
 			goto check_element_none;
 	}
 
