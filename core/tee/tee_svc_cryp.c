@@ -105,6 +105,12 @@ struct tee_cryp_obj_secret {
 #define ATTR_OPS_INDEX_MLKEM_IS_SEED 8
     /* Ed448 keys, 57 bytes */
 #define ATTR_OPS_INDEX_ED448     9
+    /* SLH-DSA PK.seed and PK.root, the halves of the public key */
+#define ATTR_OPS_INDEX_SLHDSA_PK_SEED 10
+#define ATTR_OPS_INDEX_SLHDSA_PK_ROOT 11
+    /* SLH-DSA hash and optimization, backed by the parameter set */
+#define ATTR_OPS_INDEX_SLHDSA_HASH 12
+#define ATTR_OPS_INDEX_SLHDSA_OPT 13
 
     /* Curve25519 key bytes size is always 32 bytes*/
 #define KEY_SIZE_BYTES_25519 UL(32)
@@ -567,6 +573,82 @@ const struct tee_cryp_obj_type_attrs tee_cryp_obj_mldsa_pub_key_attrs[] = {
 	},
 };
 
+/*
+ * SLH-DSA: GP v1.4 gives the public key as TEE_ATTR_SLHDSA_PUBLIC_SEED and
+ * TEE_ATTR_SLHDSA_ROOT, and the parameter set as TEE_ATTR_HASH_TYPE and
+ * TEE_ATTR_OPTIMIZATION with the key size. The private key, which GP does
+ * not define, is TEE_ATTR_SLHDSA_PRIVATE_KEY.
+ */
+static
+const struct tee_cryp_obj_type_attrs tee_cryp_obj_slhdsa_pub_key_attrs[] = {
+	{
+	.attr_id = TEE_ATTR_SLHDSA_PUBLIC_SEED,
+	.flags = TEE_TYPE_ATTR_REQUIRED,
+	.ops_index = ATTR_OPS_INDEX_SLHDSA_PK_SEED,
+	RAW_DATA(struct slhdsa_public_key, pk)
+	},
+
+	{
+	.attr_id = TEE_ATTR_SLHDSA_ROOT,
+	.flags = TEE_TYPE_ATTR_REQUIRED,
+	.ops_index = ATTR_OPS_INDEX_SLHDSA_PK_ROOT,
+	RAW_DATA(struct slhdsa_public_key, pk)
+	},
+
+	{
+	.attr_id = TEE_ATTR_HASH_TYPE,
+	.flags = TEE_TYPE_ATTR_REQUIRED | TEE_TYPE_ATTR_GEN_KEY_REQ,
+	.ops_index = ATTR_OPS_INDEX_SLHDSA_HASH,
+	RAW_DATA(struct slhdsa_public_key, param_set)
+	},
+
+	{
+	.attr_id = TEE_ATTR_OPTIMIZATION,
+	.flags = TEE_TYPE_ATTR_REQUIRED | TEE_TYPE_ATTR_GEN_KEY_REQ,
+	.ops_index = ATTR_OPS_INDEX_SLHDSA_OPT,
+	RAW_DATA(struct slhdsa_public_key, param_set)
+	},
+};
+
+static
+const struct tee_cryp_obj_type_attrs tee_cryp_obj_slhdsa_keypair_attrs[] = {
+	{
+	.attr_id = TEE_ATTR_SLHDSA_PRIVATE_KEY,
+	.flags = TEE_TYPE_ATTR_REQUIRED,
+	.ops_index = ATTR_OPS_INDEX_PQC_BUF,
+	RAW_DATA(struct slhdsa_keypair, sk)
+	},
+
+	{
+	/* Taken from the private key if absent, see populate */
+	.attr_id = TEE_ATTR_SLHDSA_PUBLIC_SEED,
+	.flags = TEE_TYPE_ATTR_OPTIONAL,
+	.ops_index = ATTR_OPS_INDEX_SLHDSA_PK_SEED,
+	RAW_DATA(struct slhdsa_keypair, pk)
+	},
+
+	{
+	.attr_id = TEE_ATTR_SLHDSA_ROOT,
+	.flags = TEE_TYPE_ATTR_OPTIONAL,
+	.ops_index = ATTR_OPS_INDEX_SLHDSA_PK_ROOT,
+	RAW_DATA(struct slhdsa_keypair, pk)
+	},
+
+	{
+	.attr_id = TEE_ATTR_HASH_TYPE,
+	.flags = TEE_TYPE_ATTR_REQUIRED | TEE_TYPE_ATTR_GEN_KEY_REQ,
+	.ops_index = ATTR_OPS_INDEX_SLHDSA_HASH,
+	RAW_DATA(struct slhdsa_keypair, param_set)
+	},
+
+	{
+	.attr_id = TEE_ATTR_OPTIMIZATION,
+	.flags = TEE_TYPE_ATTR_REQUIRED | TEE_TYPE_ATTR_GEN_KEY_REQ,
+	.ops_index = ATTR_OPS_INDEX_SLHDSA_OPT,
+	RAW_DATA(struct slhdsa_keypair, param_set)
+	},
+};
+
 static
 const struct tee_cryp_obj_type_attrs tee_cryp_obj_mldsa_keypair_attrs[] = {
 	{
@@ -853,6 +935,15 @@ static const struct tee_cryp_obj_type_props tee_cryp_obj_props[] = {
 	PROP(TEE_TYPE_MLKEM_KEYPAIR, 1, 512, 1024,
 	     sizeof(struct mlkem_keypair),
 	     tee_cryp_obj_mlkem_keypair_attrs),
+
+	/* The key size is 8n: 128, 192 or 256 */
+	PROP(TEE_TYPE_SLHDSA_PUBLIC_KEY, 64, 128, 256,
+	     sizeof(struct slhdsa_public_key),
+	     tee_cryp_obj_slhdsa_pub_key_attrs),
+
+	PROP(TEE_TYPE_SLHDSA_KEYPAIR, 64, 128, 256,
+	     sizeof(struct slhdsa_keypair),
+	     tee_cryp_obj_slhdsa_keypair_attrs),
 };
 
 struct attr_ops {
@@ -1719,6 +1810,325 @@ static void op_attr_mlkem_is_seed_clear(void *attr)
 	key->has_seed = false;
 }
 
+/*
+ * SLH-DSA public key halves: TEE_ATTR_SLHDSA_PUBLIC_SEED and
+ * TEE_ATTR_SLHDSA_ROOT are PK.seed and PK.root, n bytes each, of the public
+ * key buffer. The root frees the buffer, the seed only clears its half.
+ */
+static uint8_t *slhdsa_pk_half(struct pqc_buf *pk, bool root)
+{
+	return root ? pk->data + pk->len / 2 : pk->data;
+}
+
+static TEE_Result slhdsa_pk_half_from_user(void *attr, const void *buffer,
+					   size_t size, bool root)
+{
+	struct pqc_buf *pk = attr;
+
+	if (!pk->data || size != pk->len / 2)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	return copy_from_user(slhdsa_pk_half(pk, root), buffer, size);
+}
+
+static TEE_Result slhdsa_pk_half_to_user(void *attr, void *buffer,
+					 uint64_t *size, bool root)
+{
+	struct pqc_buf *pk = attr;
+
+	return pqc_bytes_to_user(slhdsa_pk_half(pk, root), pk->len / 2,
+				 buffer, size);
+}
+
+static TEE_Result slhdsa_pk_half_to_binary(void *attr, void *data,
+					   size_t data_len, size_t *offs,
+					   bool root)
+{
+	struct pqc_buf *pk = attr;
+
+	return pqc_bytes_to_binary(slhdsa_pk_half(pk, root), pk->len / 2,
+				   data, data_len, offs);
+}
+
+static bool slhdsa_pk_half_from_binary(void *attr, const void *data,
+				       size_t data_len, size_t *offs,
+				       bool root)
+{
+	struct pqc_buf *pk = attr;
+
+	return pk->data && pqc_bytes_from_binary(slhdsa_pk_half(pk, root),
+						 pk->len / 2, data, data_len,
+						 offs);
+}
+
+static TEE_Result slhdsa_pk_half_from_obj(void *attr, void *src_attr,
+					  bool root)
+{
+	struct pqc_buf *pk = attr;
+	struct pqc_buf *src = src_attr;
+
+	if (!pk->data || !src->data || pk->len != src->len)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	memcpy(slhdsa_pk_half(pk, root), slhdsa_pk_half(src, root),
+	       pk->len / 2);
+	return TEE_SUCCESS;
+}
+
+static void slhdsa_pk_half_clear(void *attr, bool root)
+{
+	struct pqc_buf *pk = attr;
+
+	if (pk->data)
+		memset(slhdsa_pk_half(pk, root), 0, pk->len / 2);
+}
+
+#define SLHDSA_PK_HALF_OPS(name, root)					\
+static TEE_Result op_attr_slhdsa_##name##_from_user(void *attr,		\
+						    const void *buffer,	\
+						    size_t size)	\
+{									\
+	return slhdsa_pk_half_from_user(attr, buffer, size, root);	\
+}									\
+									\
+static TEE_Result							\
+op_attr_slhdsa_##name##_to_user(void *attr,				\
+				struct ts_session *sess __unused,	\
+				void *buffer, uint64_t *size)		\
+{									\
+	return slhdsa_pk_half_to_user(attr, buffer, size, root);	\
+}									\
+									\
+static TEE_Result op_attr_slhdsa_##name##_to_binary(void *attr,		\
+						    void *data,		\
+						    size_t data_len,	\
+						    size_t *offs)	\
+{									\
+	return slhdsa_pk_half_to_binary(attr, data, data_len, offs,	\
+					root);				\
+}									\
+									\
+static bool op_attr_slhdsa_##name##_from_binary(void *attr,		\
+						const void *data,	\
+						size_t data_len,	\
+						size_t *offs)		\
+{									\
+	return slhdsa_pk_half_from_binary(attr, data, data_len, offs,	\
+					  root);			\
+}									\
+									\
+static TEE_Result op_attr_slhdsa_##name##_from_obj(void *attr,		\
+						   void *src_attr)	\
+{									\
+	return slhdsa_pk_half_from_obj(attr, src_attr, root);		\
+}									\
+									\
+static void op_attr_slhdsa_##name##_clear(void *attr)			\
+{									\
+	slhdsa_pk_half_clear(attr, root);				\
+}
+
+SLHDSA_PK_HALF_OPS(pk_seed, false)
+SLHDSA_PK_HALF_OPS(pk_root, true)
+
+static void op_attr_slhdsa_pk_root_free(void *attr)
+{
+	pqc_buf_free(attr);
+}
+
+/*
+ * The parameter set of an SLH-DSA key, enum slhdsa_param_set, follows FIPS
+ * 205 table 2: SHA2 or SHAKE in bit 0 and s or f in bit 1 of
+ * param_set - 1, and n in the bits above. The object is allocated for the
+ * SHA2 "s" set of its size, TEE_ATTR_HASH_TYPE and TEE_ATTR_OPTIMIZATION
+ * select the others.
+ */
+#define SLHDSA_PS_SHAKE		BIT(0)
+#define SLHDSA_PS_FAST		BIT(1)
+
+static void slhdsa_ps_set(uint32_t *param_set, uint32_t bit, bool set)
+{
+	if (set)
+		*param_set = ((*param_set - 1) | bit) + 1;
+	else
+		*param_set = ((*param_set - 1) & ~bit) + 1;
+}
+
+static bool slhdsa_ps_get(uint32_t param_set, uint32_t bit)
+{
+	return (param_set - 1) & bit;
+}
+
+/* GP v1.4 TEE_ATTR_HASH_TYPE: TEE_ALG_SHA256 (SHA2) or TEE_ALG_SHAKE256 */
+static TEE_Result slhdsa_hash_from_value(uint32_t a, bool *shake)
+{
+	if (a == TEE_ALG_SHA256)
+		*shake = false;
+	else if (a == TEE_ALG_SHAKE256)
+		*shake = true;
+	else
+		return TEE_ERROR_BAD_PARAMETERS;
+	return TEE_SUCCESS;
+}
+
+static TEE_Result slhdsa_opt_from_value(uint32_t a, bool *fast)
+{
+	if (a == TEE_ATTR_SLHDSA_SMALL)
+		*fast = false;
+	else if (a == TEE_ATTR_SLHDSA_FAST)
+		*fast = true;
+	else
+		return TEE_ERROR_BAD_PARAMETERS;
+	return TEE_SUCCESS;
+}
+
+static TEE_Result slhdsa_value_to_user(uint32_t a, void *buffer,
+				       uint64_t *size)
+{
+	uint32_t value[2] = { a };
+	TEE_Result res = TEE_ERROR_GENERIC;
+	uint64_t s = 0;
+
+	res = copy_from_user(&s, size, sizeof(s));
+	if (res != TEE_SUCCESS)
+		return res;
+
+	if (s < sizeof(value) || !buffer)
+		return TEE_ERROR_SHORT_BUFFER;
+
+	return copy_to_user(buffer, value, sizeof(value));
+}
+
+static TEE_Result op_attr_slhdsa_hash_from_user(void *attr,
+						const void *buffer,
+						size_t size)
+{
+	uint32_t v[2] = { };
+	bool shake = false;
+
+	if (size != sizeof(v))
+		return TEE_ERROR_GENERIC; /* "can't happen" */
+	memcpy(v, buffer, sizeof(v));
+	if (v[1] || slhdsa_hash_from_value(v[0], &shake))
+		return TEE_ERROR_BAD_PARAMETERS;
+	slhdsa_ps_set(attr, SLHDSA_PS_SHAKE, shake);
+	return TEE_SUCCESS;
+}
+
+static TEE_Result op_attr_slhdsa_hash_to_user(void *attr,
+					      struct ts_session *sess __unused,
+					      void *buffer, uint64_t *size)
+{
+	uint32_t *ps = attr;
+
+	return slhdsa_value_to_user(slhdsa_ps_get(*ps, SLHDSA_PS_SHAKE) ?
+				    TEE_ALG_SHAKE256 : TEE_ALG_SHA256,
+				    buffer, size);
+}
+
+static TEE_Result op_attr_slhdsa_opt_from_user(void *attr,
+					       const void *buffer,
+					       size_t size)
+{
+	uint32_t v[2] = { };
+	bool fast = false;
+
+	if (size != sizeof(v))
+		return TEE_ERROR_GENERIC; /* "can't happen" */
+	memcpy(v, buffer, sizeof(v));
+	if (v[1] || slhdsa_opt_from_value(v[0], &fast))
+		return TEE_ERROR_BAD_PARAMETERS;
+	slhdsa_ps_set(attr, SLHDSA_PS_FAST, fast);
+	return TEE_SUCCESS;
+}
+
+static TEE_Result op_attr_slhdsa_opt_to_user(void *attr,
+					     struct ts_session *sess __unused,
+					     void *buffer, uint64_t *size)
+{
+	uint32_t *ps = attr;
+
+	return slhdsa_value_to_user(slhdsa_ps_get(*ps, SLHDSA_PS_FAST) ?
+				    TEE_ATTR_SLHDSA_FAST :
+				    TEE_ATTR_SLHDSA_SMALL, buffer, size);
+}
+
+static TEE_Result slhdsa_bit_to_binary(uint32_t *ps, uint32_t bit,
+				       void *data, size_t data_len,
+				       size_t *offs)
+{
+	return op_u32_to_binary_helper(slhdsa_ps_get(*ps, bit), data,
+				       data_len, offs);
+}
+
+static bool slhdsa_bit_from_binary(uint32_t *ps, uint32_t bit,
+				   const void *data, size_t data_len,
+				   size_t *offs)
+{
+	uint32_t v = 0;
+
+	if (!op_u32_from_binary_helper(&v, data, data_len, offs) || v > 1)
+		return false;
+	slhdsa_ps_set(ps, bit, v);
+	return true;
+}
+
+static TEE_Result op_attr_slhdsa_hash_to_binary(void *attr, void *data,
+						size_t data_len, size_t *offs)
+{
+	return slhdsa_bit_to_binary(attr, SLHDSA_PS_SHAKE, data, data_len,
+				    offs);
+}
+
+static bool op_attr_slhdsa_hash_from_binary(void *attr, const void *data,
+					    size_t data_len, size_t *offs)
+{
+	return slhdsa_bit_from_binary(attr, SLHDSA_PS_SHAKE, data, data_len,
+				      offs);
+}
+
+static TEE_Result op_attr_slhdsa_hash_from_obj(void *attr, void *src_attr)
+{
+	uint32_t *src = src_attr;
+
+	slhdsa_ps_set(attr, SLHDSA_PS_SHAKE,
+		      slhdsa_ps_get(*src, SLHDSA_PS_SHAKE));
+	return TEE_SUCCESS;
+}
+
+static void op_attr_slhdsa_hash_clear(void *attr)
+{
+	slhdsa_ps_set(attr, SLHDSA_PS_SHAKE, false);
+}
+
+static TEE_Result op_attr_slhdsa_opt_to_binary(void *attr, void *data,
+					       size_t data_len, size_t *offs)
+{
+	return slhdsa_bit_to_binary(attr, SLHDSA_PS_FAST, data, data_len,
+				    offs);
+}
+
+static bool op_attr_slhdsa_opt_from_binary(void *attr, const void *data,
+					   size_t data_len, size_t *offs)
+{
+	return slhdsa_bit_from_binary(attr, SLHDSA_PS_FAST, data, data_len,
+				      offs);
+}
+
+static TEE_Result op_attr_slhdsa_opt_from_obj(void *attr, void *src_attr)
+{
+	uint32_t *src = src_attr;
+
+	slhdsa_ps_set(attr, SLHDSA_PS_FAST,
+		      slhdsa_ps_get(*src, SLHDSA_PS_FAST));
+	return TEE_SUCCESS;
+}
+
+static void op_attr_slhdsa_opt_clear(void *attr)
+{
+	slhdsa_ps_set(attr, SLHDSA_PS_FAST, false);
+}
+
 static const struct attr_ops attr_ops[] = {
 	[ATTR_OPS_INDEX_SECRET] = {
 		.from_user = op_attr_secret_value_from_user,
@@ -1785,6 +2195,43 @@ static const struct attr_ops attr_ops[] = {
 		.from_obj = op_attr_mlkem_is_seed_from_obj,
 		.free = op_attr_mlkem_is_seed_clear, /* not a typo */
 		.clear = op_attr_mlkem_is_seed_clear,
+	},
+	[ATTR_OPS_INDEX_SLHDSA_PK_SEED] = {
+		.from_user = op_attr_slhdsa_pk_seed_from_user,
+		.to_user = op_attr_slhdsa_pk_seed_to_user,
+		.to_binary = op_attr_slhdsa_pk_seed_to_binary,
+		.from_binary = op_attr_slhdsa_pk_seed_from_binary,
+		.from_obj = op_attr_slhdsa_pk_seed_from_obj,
+		/* The buffer is freed with the root */
+		.free = op_attr_slhdsa_pk_seed_clear,
+		.clear = op_attr_slhdsa_pk_seed_clear,
+	},
+	[ATTR_OPS_INDEX_SLHDSA_PK_ROOT] = {
+		.from_user = op_attr_slhdsa_pk_root_from_user,
+		.to_user = op_attr_slhdsa_pk_root_to_user,
+		.to_binary = op_attr_slhdsa_pk_root_to_binary,
+		.from_binary = op_attr_slhdsa_pk_root_from_binary,
+		.from_obj = op_attr_slhdsa_pk_root_from_obj,
+		.free = op_attr_slhdsa_pk_root_free,
+		.clear = op_attr_slhdsa_pk_root_clear,
+	},
+	[ATTR_OPS_INDEX_SLHDSA_HASH] = {
+		.from_user = op_attr_slhdsa_hash_from_user,
+		.to_user = op_attr_slhdsa_hash_to_user,
+		.to_binary = op_attr_slhdsa_hash_to_binary,
+		.from_binary = op_attr_slhdsa_hash_from_binary,
+		.from_obj = op_attr_slhdsa_hash_from_obj,
+		.free = op_attr_slhdsa_hash_clear, /* not a typo */
+		.clear = op_attr_slhdsa_hash_clear,
+	},
+	[ATTR_OPS_INDEX_SLHDSA_OPT] = {
+		.from_user = op_attr_slhdsa_opt_from_user,
+		.to_user = op_attr_slhdsa_opt_to_user,
+		.to_binary = op_attr_slhdsa_opt_to_binary,
+		.from_binary = op_attr_slhdsa_opt_from_binary,
+		.from_obj = op_attr_slhdsa_opt_from_obj,
+		.free = op_attr_slhdsa_opt_clear, /* not a typo */
+		.clear = op_attr_slhdsa_opt_clear,
 	},
 };
 
@@ -2135,6 +2582,9 @@ TEE_Result tee_obj_attr_copy_from(struct tee_obj *o, const struct tee_obj *src)
 		} else if (o->info.objectType == TEE_TYPE_MLKEM_PUBLIC_KEY) {
 			if (src->info.objectType != TEE_TYPE_MLKEM_KEYPAIR)
 				return TEE_ERROR_BAD_PARAMETERS;
+		} else if (o->info.objectType == TEE_TYPE_SLHDSA_PUBLIC_KEY) {
+			if (src->info.objectType != TEE_TYPE_SLHDSA_KEYPAIR)
+				return TEE_ERROR_BAD_PARAMETERS;
 		} else {
 			return TEE_ERROR_BAD_PARAMETERS;
 		}
@@ -2193,6 +2643,21 @@ static TEE_Result check_key_size(const struct tee_cryp_obj_type_props *props,
 		return TEE_ERROR_NOT_SUPPORTED;
 
 	return TEE_SUCCESS;
+}
+
+/* The SHA2 "s" parameter set of the key size, 8n */
+static uint32_t slhdsa_alloc_param_set(uint32_t key_size)
+{
+	switch (key_size) {
+	case 128:
+		return SLHDSA_SHA2_128S;
+	case 192:
+		return SLHDSA_SHA2_192S;
+	case 256:
+		return SLHDSA_SHA2_256S;
+	default:
+		return 0;
+	}
 }
 
 TEE_Result tee_obj_set_type(struct tee_obj *o, uint32_t obj_type,
@@ -2301,6 +2766,14 @@ TEE_Result tee_obj_set_type(struct tee_obj *o, uint32_t obj_type,
 	case TEE_TYPE_MLKEM_PUBLIC_KEY:
 		res = crypto_acipher_alloc_mlkem_public_key(o->attr,
 							    max_key_size);
+		break;
+	case TEE_TYPE_SLHDSA_KEYPAIR:
+		res = crypto_acipher_alloc_slhdsa_keypair(o->attr,
+					slhdsa_alloc_param_set(max_key_size));
+		break;
+	case TEE_TYPE_SLHDSA_PUBLIC_KEY:
+		res = crypto_acipher_alloc_slhdsa_public_key(o->attr,
+					slhdsa_alloc_param_set(max_key_size));
 		break;
 	default:
 		if (obj_type != TEE_TYPE_DATA) {
@@ -2734,6 +3207,40 @@ static uint32_t attr_bit(const struct tee_cryp_obj_type_props *type_props,
 }
 
 /*
+ * An SLH-DSA key pair is given by TEE_ATTR_SLHDSA_PRIVATE_KEY, which holds
+ * the public key in its second half, and its parameter set. The public seed
+ * and root may be given too and must then match. The root is checked
+ * against SK.seed and PK.seed.
+ */
+static TEE_Result
+populate_slhdsa_keypair(struct tee_obj *o,
+			const struct tee_cryp_obj_type_props *type_props)
+{
+	uint32_t seed_bit = attr_bit(type_props, TEE_ATTR_SLHDSA_PUBLIC_SEED);
+	uint32_t root_bit = attr_bit(type_props, TEE_ATTR_SLHDSA_ROOT);
+	struct slhdsa_keypair *key = o->attr;
+	const uint8_t *sk_pk = key->sk.data + key->pk.len;
+	size_t n = key->pk.len / 2;
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	/* Public data, no need for constant-time comparisons */
+	if ((o->have_attrs & seed_bit) && memcmp(key->pk.data, sk_pk, n))
+		return TEE_ERROR_BAD_PARAMETERS;
+	if ((o->have_attrs & root_bit) &&
+	    memcmp(key->pk.data + n, sk_pk + n, n))
+		return TEE_ERROR_BAD_PARAMETERS;
+	memcpy(key->pk.data, sk_pk, key->pk.len);
+
+	res = crypto_acipher_slhdsa_check_keypair(key);
+	if (res)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	o->have_attrs |= seed_bit | root_bit;
+	o->info.objectSize = n * 8;
+	return TEE_SUCCESS;
+}
+
+/*
  * GP v1.4: an ML-KEM key pair is given either by TEE_ATTR_MLKEM_SEED, with
  * TEE_ATTR_MLKEM_IS_SEED = TRUE, or by TEE_ATTR_MLKEM_PRIVATE_VALUE and
  * TEE_ATTR_MLKEM_PUBLIC_VALUE, with TEE_ATTR_MLKEM_IS_SEED = FALSE.
@@ -2966,6 +3473,14 @@ static TEE_Result tee_svc_cryp_obj_populate_type(
 	}
 	case TEE_TYPE_MLKEM_KEYPAIR:
 		return populate_mlkem_keypair(o, type_props, attrs, attr_count);
+	case TEE_TYPE_SLHDSA_PUBLIC_KEY: {
+		struct slhdsa_public_key *key = o->attr;
+
+		o->info.objectSize = crypto_slhdsa_n(key->param_set) * 8;
+		return TEE_SUCCESS;
+	}
+	case TEE_TYPE_SLHDSA_KEYPAIR:
+		return populate_slhdsa_keypair(o, type_props);
 	default:
 		return TEE_SUCCESS;
 	}
@@ -3296,6 +3811,50 @@ static TEE_Result tee_svc_obj_generate_key_mldsa(struct tee_obj *o,
 	return TEE_SUCCESS;
 }
 
+/*
+ * GP v1.4 gives the size of an SLH-DSA key pair in the object type table
+ * but asks for keySize 0 at key generation: 0 means the size of the object.
+ * The parameter set is chosen with TEE_ATTR_HASH_TYPE and
+ * TEE_ATTR_OPTIMIZATION.
+ */
+static TEE_Result
+tee_svc_obj_generate_key_slhdsa(struct tee_obj *o,
+				const struct tee_cryp_obj_type_props *type_props,
+				uint32_t key_size, const TEE_Attribute *params,
+				uint32_t param_count)
+{
+	struct slhdsa_keypair *key = o->attr;
+	TEE_Result res = TEE_ERROR_GENERIC;
+	const struct attr_ops *ops = NULL;
+	size_t n = 0;
+	int idx = 0;
+
+	/* The buffers are sized for the key size of the object */
+	if (key_size != crypto_slhdsa_n(key->param_set) * 8)
+		return TEE_ERROR_NOT_SUPPORTED;
+
+	for (n = 0; n < param_count; n++) {
+		idx = tee_svc_cryp_obj_find_type_attr_idx(params[n].attributeID,
+							  type_props);
+		if (idx < 0)
+			return TEE_ERROR_BAD_PARAMETERS;
+		ops = attr_ops + type_props->type_attrs[idx].ops_index;
+		res = ops->from_user((uint8_t *)o->attr +
+				     type_props->type_attrs[idx].raw_offs,
+				     &params[n].content.value,
+				     sizeof(params[n].content.value));
+		if (res != TEE_SUCCESS)
+			return res;
+	}
+
+	res = crypto_acipher_gen_slhdsa_key(key);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	o->have_attrs = BIT32(type_props->num_type_attrs) - 1;
+	return TEE_SUCCESS;
+}
+
 static TEE_Result tee_svc_obj_generate_key_mlkem(struct tee_obj *o,
 				     const struct tee_cryp_obj_type_props
 							*type_props,
@@ -3544,6 +4103,113 @@ static TEE_Result tee_svc_mldsa_verify(struct mldsa_public_key *key,
 	return res;
 }
 
+/* The ML-DSA parameters without external mu, see mldsa_parse_params() */
+static TEE_Result slhdsa_parse_params(const TEE_Attribute *params,
+				      size_t num_params, size_t msg_len,
+				      struct slhdsa_sign_params *p)
+{
+	struct mldsa_sign_params mp = { };
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	res = mldsa_parse_params(params, num_params, msg_len, &mp);
+	if (res != TEE_SUCCESS)
+		return res;
+	if (mp.external_mu)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	p->ctx = mp.ctx;
+	p->ctx_len = mp.ctx_len;
+	p->prehash = mp.prehash;
+	p->deterministic = mp.deterministic;
+	return TEE_SUCCESS;
+}
+
+/*
+ * SLH-DSA signs a copy of the message in core memory, into a signature in
+ * core memory. The copy is bounded by CFG_CRYPTO_SLHDSA_MAX_MSG_SIZE:
+ * neither GP nor PKCS#11 has a way to report a limit, so it is a
+ * configured one rather than whatever the core heap has left.
+ */
+static TEE_Result tee_svc_slhdsa_sign(struct slhdsa_keypair *key,
+				      const TEE_Attribute *params,
+				      size_t num_params, const void *msg,
+				      size_t msg_len, void *sig,
+				      size_t *sig_len)
+{
+	size_t sz = crypto_slhdsa_sig_size(key->param_set);
+	struct slhdsa_sign_params p = { };
+	TEE_Result res = TEE_ERROR_GENERIC;
+	uint8_t *m = NULL;
+	uint8_t *buf = NULL;
+	size_t len = sz;
+
+	if (!sz)
+		return TEE_ERROR_BAD_STATE;
+	if (*sig_len < sz) {
+		*sig_len = sz;
+		return TEE_ERROR_SHORT_BUFFER;
+	}
+
+	res = slhdsa_parse_params(params, num_params, msg_len, &p);
+	if (res != TEE_SUCCESS)
+		return res;
+	if (msg_len > CFG_CRYPTO_SLHDSA_MAX_MSG_SIZE)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	buf = malloc(sz);
+	m = malloc(MAX(msg_len, 1U));
+	if (!buf || !m) {
+		res = TEE_ERROR_OUT_OF_MEMORY;
+		goto out;
+	}
+	res = copy_from_user(m, msg, msg_len);
+	if (res != TEE_SUCCESS)
+		goto out;
+
+	res = crypto_acipher_slhdsa_sign(key, &p, m, msg_len, buf, &len);
+	if (res == TEE_SUCCESS) {
+		res = copy_to_user(sig, buf, len);
+		*sig_len = len;
+	}
+out:
+	free(m);
+	free_wipe(buf);
+	return res;
+}
+
+static TEE_Result tee_svc_slhdsa_verify(struct slhdsa_public_key *key,
+					const TEE_Attribute *params,
+					size_t num_params, const void *msg,
+					size_t msg_len, const void *sig,
+					size_t sig_len)
+{
+	struct slhdsa_sign_params p = { };
+	TEE_Result res = TEE_ERROR_GENERIC;
+	uint8_t *buf = NULL;
+
+	res = slhdsa_parse_params(params, num_params, msg_len, &p);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	if (sig_len != crypto_slhdsa_sig_size(key->param_set))
+		return TEE_ERROR_SIGNATURE_INVALID;
+
+	/* The signature is copied to the core heap */
+	buf = malloc(sig_len);
+	if (!buf)
+		return TEE_ERROR_OUT_OF_MEMORY;
+	res = copy_from_user(buf, sig, sig_len);
+	if (res == TEE_SUCCESS) {
+		enter_user_access();
+		res = crypto_acipher_slhdsa_verify(key, &p, msg, msg_len, buf,
+						   sig_len);
+		exit_user_access();
+	}
+
+	free(buf);
+	return res;
+}
+
 static TEE_Result
 tee_svc_obj_generate_key_ed448(struct tee_obj *o,
 			       const struct tee_cryp_obj_type_props *type_props,
@@ -3759,6 +4425,9 @@ TEE_Result syscall_obj_generate_key(unsigned long obj, unsigned long key_size,
 	if (!type_props)
 		return TEE_ERROR_NOT_SUPPORTED;
 
+	if (o->info.objectType == TEE_TYPE_SLHDSA_KEYPAIR && !key_size)
+		key_size = o->info.maxObjectSize;
+
 	/* Check that key_size follows restrictions */
 	res = check_key_size(type_props, key_size);
 	if (res)
@@ -3881,6 +4550,13 @@ TEE_Result syscall_obj_generate_key(unsigned long obj, unsigned long key_size,
 	case TEE_TYPE_ED448_KEYPAIR:
 		res = tee_svc_obj_generate_key_ed448(o, type_props, key_size,
 						     params, param_count);
+		if (res != TEE_SUCCESS)
+			goto out;
+		break;
+
+	case TEE_TYPE_SLHDSA_KEYPAIR:
+		res = tee_svc_obj_generate_key_slhdsa(o, type_props, key_size,
+						      params, param_count);
 		if (res != TEE_SUCCESS)
 			goto out;
 		break;
@@ -4066,6 +4742,14 @@ static TEE_Result tee_svc_cryp_check_key_type(const struct tee_obj *o,
 			req_key_type = TEE_TYPE_MLDSA_PUBLIC_KEY;
 		else if (mode == TEE_MODE_SIGN)
 			req_key_type = TEE_TYPE_MLDSA_KEYPAIR;
+		else
+			return TEE_ERROR_BAD_PARAMETERS;
+		break;
+	case TEE_MAIN_ALGO_SLHDSA:
+		if (mode == TEE_MODE_VERIFY)
+			req_key_type = TEE_TYPE_SLHDSA_PUBLIC_KEY;
+		else if (mode == TEE_MODE_SIGN)
+			req_key_type = TEE_TYPE_SLHDSA_KEYPAIR;
 		else
 			return TEE_ERROR_BAD_PARAMETERS;
 		break;
@@ -6394,6 +7078,11 @@ TEE_Result syscall_asymm_operate(unsigned long state,
 					 src_data, src_len, dst_data, &dlen);
 		break;
 
+	case TEE_ALG_SLHDSA:
+		res = tee_svc_slhdsa_sign(o->attr, params, num_params,
+					  src_data, src_len, dst_data, &dlen);
+		break;
+
 	case TEE_ALG_ECDSA_SHA1:
 	case TEE_ALG_ECDSA_SHA224:
 	case TEE_ALG_ECDSA_SHA256:
@@ -6567,6 +7256,11 @@ TEE_Result syscall_asymm_verify(unsigned long state,
 	case TEE_MAIN_ALGO_MLDSA:
 		res = tee_svc_mldsa_verify(o->attr, params, num_params, data,
 					   data_len, sig, sig_len);
+		break;
+
+	case TEE_MAIN_ALGO_SLHDSA:
+		res = tee_svc_slhdsa_verify(o->attr, params, num_params, data,
+					    data_len, sig, sig_len);
 		break;
 
 	case TEE_MAIN_ALGO_ECDSA:
