@@ -91,6 +91,10 @@ CFG_CRYPTO_MLDSA_KEYGEN_PCT ?= y
 # Trade ML-DSA speed for memory: ML-DSA-87 signing needs ~14 KiB of core
 # heap instead of ~105 KiB.
 CFG_CRYPTO_MLDSA_REDUCE_RAM ?= y
+# SLH-DSA (FIPS 205), implemented with the vendored PQ Code Package library
+# core/lib/slhdsa-c, independently of CFG_CRYPTOLIB_NAME. slhdsa-c has no
+# release yet and its README does not recommend it for production.
+CFG_CRYPTO_SLHDSA ?= n
 
 # Authenticated encryption
 CFG_CRYPTO_CCM ?= y

@@ -1187,6 +1187,82 @@ crypto_acipher_mldsa_verify(struct mldsa_public_key *key __unused,
 }
 #endif
 
+#if !defined(CFG_CRYPTO_SLHDSA)
+size_t crypto_slhdsa_pk_size(uint32_t param_set __unused)
+{
+	return 0;
+}
+
+size_t crypto_slhdsa_sk_size(uint32_t param_set __unused)
+{
+	return 0;
+}
+
+size_t crypto_slhdsa_sig_size(uint32_t param_set __unused)
+{
+	return 0;
+}
+
+size_t crypto_slhdsa_n(uint32_t param_set __unused)
+{
+	return 0;
+}
+
+TEE_Result crypto_acipher_alloc_slhdsa_keypair(struct slhdsa_keypair *key
+								__unused,
+					       uint32_t param_set __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_acipher_alloc_slhdsa_public_key(struct slhdsa_public_key *key __unused,
+				       uint32_t param_set __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+void crypto_acipher_free_slhdsa_keypair(struct slhdsa_keypair *key __unused)
+{
+}
+
+void crypto_acipher_free_slhdsa_public_key(struct slhdsa_public_key *key
+								__unused)
+{
+}
+
+TEE_Result crypto_acipher_gen_slhdsa_key(struct slhdsa_keypair *key __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result crypto_acipher_slhdsa_check_keypair(struct slhdsa_keypair *key
+								__unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_acipher_slhdsa_sign(struct slhdsa_keypair *key __unused,
+			   const struct slhdsa_sign_params *params __unused,
+			   const uint8_t *msg __unused, size_t msg_len __unused,
+			   uint8_t *sig __unused, size_t *sig_len __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_acipher_slhdsa_verify(struct slhdsa_public_key *key __unused,
+			     const struct slhdsa_sign_params *params __unused,
+			     const uint8_t *msg __unused,
+			     size_t msg_len __unused,
+			     const uint8_t *sig __unused,
+			     size_t sig_len __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+#endif
+
 __weak TEE_Result crypto_storage_obj_del(struct tee_obj *obj __unused)
 {
 	return TEE_ERROR_NOT_IMPLEMENTED;

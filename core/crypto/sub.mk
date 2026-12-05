@@ -46,3 +46,4 @@ endif
 
 srcs-$(CFG_CRYPTO_MLKEM) += mlkem.c
 srcs-$(CFG_CRYPTO_MLDSA) += mldsa.c
+srcs-$(CFG_CRYPTO_SLHDSA) += slhdsa.c
