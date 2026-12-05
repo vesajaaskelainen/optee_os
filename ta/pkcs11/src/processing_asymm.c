@@ -613,6 +613,115 @@ enum pkcs11_rc init_asymm_operation(struct pkcs11_session *session,
  * @ptypes - invocation parameter types
  * @params - invocation parameter references
  */
+/*
+ * CKM_RSA_X_509, raw RSA, PKCS#11 3.2 section 6.1.12: an input shorter
+ * than the modulus is padded on the left with zeros, and the ciphertext,
+ * the signature and the decrypted data are exactly @k bytes, the size of
+ * the modulus. TEE_ALG_RSA_NOPAD of the core removes the leading zeros
+ * of its output, so the output goes through the buffer of the size of the
+ * key, proc->extra_ctx, and is padded back. An input not below the modulus
+ * is CKR_DATA_INVALID or CKR_ENCRYPTED_DATA_INVALID.
+ *
+ * GP TEE_ALG_RSA_NOPAD only encrypts and decrypts: a signature is the
+ * decryption of the data, a verification the encryption of the signature.
+ */
+static enum pkcs11_rc step_rsa_x_509(struct active_processing *proc,
+				     enum processing_func function,
+				     TEE_Attribute *tee_attrs,
+				     size_t tee_attrs_count,
+				     const void *in_buf, size_t in_size,
+				     const void *in2_buf, size_t in2_size,
+				     void *out_buf, size_t *out_size,
+				     size_t k)
+{
+	enum pkcs11_rc rc = PKCS11_CKR_GENERAL_ERROR;
+	TEE_Result res = TEE_ERROR_GENERIC;
+	uint8_t *temp = proc->extra_ctx;
+	size_t temp_size = k;
+	const uint8_t *data = in_buf;
+	size_t n = 0;
+
+	switch (function) {
+	case PKCS11_FUNCTION_ENCRYPT:
+	case PKCS11_FUNCTION_SIGN:
+		if (in_size > k)
+			return PKCS11_CKR_DATA_LEN_RANGE;
+		break;
+	case PKCS11_FUNCTION_DECRYPT:
+		if (in_size != k)
+			return PKCS11_CKR_ENCRYPTED_DATA_LEN_RANGE;
+		break;
+	case PKCS11_FUNCTION_VERIFY:
+		if (in_size > k)
+			return PKCS11_CKR_DATA_LEN_RANGE;
+		if (in2_size != k)
+			return PKCS11_CKR_SIGNATURE_LEN_RANGE;
+		break;
+	default:
+		TEE_Panic(function);
+	}
+
+	if (function != PKCS11_FUNCTION_VERIFY && *out_size < k) {
+		*out_size = k;
+		return PKCS11_CKR_BUFFER_TOO_SMALL;
+	}
+
+	switch (function) {
+	case PKCS11_FUNCTION_ENCRYPT:
+		res = TEE_AsymmetricEncrypt(proc->tee_op_handle, tee_attrs,
+					    tee_attrs_count, in_buf, in_size,
+					    temp, &temp_size);
+		break;
+	case PKCS11_FUNCTION_VERIFY:
+		res = TEE_AsymmetricEncrypt(proc->tee_op_handle, tee_attrs,
+					    tee_attrs_count, in2_buf, in2_size,
+					    temp, &temp_size);
+		break;
+	default:
+		res = TEE_AsymmetricDecrypt(proc->tee_op_handle, tee_attrs,
+					    tee_attrs_count, in_buf, in_size,
+					    temp, &temp_size);
+		break;
+	}
+
+	if (res == TEE_ERROR_BAD_PARAMETERS) {
+		/* The input is not below the modulus */
+		switch (function) {
+		case PKCS11_FUNCTION_DECRYPT:
+			return PKCS11_CKR_ENCRYPTED_DATA_INVALID;
+		case PKCS11_FUNCTION_VERIFY:
+			return PKCS11_CKR_SIGNATURE_INVALID;
+		default:
+			return PKCS11_CKR_DATA_INVALID;
+		}
+	}
+	rc = tee2pkcs_error(res);
+	if (rc)
+		goto out;
+	if (temp_size > k) {
+		rc = PKCS11_CKR_GENERAL_ERROR;
+		goto out;
+	}
+
+	if (function == PKCS11_FUNCTION_VERIFY) {
+		/* Compare as numbers: the data without its leading zeros */
+		for (n = 0; n < in_size && !data[n]; n++)
+			;
+		if (temp_size != in_size - n ||
+		    consttime_memcmp(temp, data + n, temp_size))
+			rc = PKCS11_CKR_SIGNATURE_INVALID;
+		goto out;
+	}
+
+	TEE_MemFill(out_buf, 0, k - temp_size);
+	TEE_MemMove((uint8_t *)out_buf + k - temp_size, temp, temp_size);
+	*out_size = k;
+out:
+	TEE_MemFill(temp, 0, k);
+
+	return rc;
+}
+
 enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 				    enum processing_func function,
 				    enum processing_step step,
@@ -624,12 +733,10 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 	void *in2_buf = NULL;
 	void *out_buf = NULL;
 	void *hash_buf = NULL;
-	void *temp_buf = NULL;
 	uint32_t in_size = 0;
 	uint32_t in2_size = 0;
 	size_t out_size = 0;
 	size_t hash_size = 0;
-	size_t temp_size = 0;
 	TEE_Attribute *tee_attrs = NULL;
 	size_t tee_attrs_count = 0;
 	bool output_data = false;
@@ -1157,131 +1264,12 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 		break;
 
 	case PKCS11_CKM_RSA_X_509:
-		switch (function) {
-		case PKCS11_FUNCTION_ENCRYPT:
-			/*
-			 * Input message size shall be at most the key size
-			 * As encrypting with raw RSA can be unsafe, it
-			 * remains the responsibility of the client to
-			 * prolerly pad the message for safe usage.
-			 */
-			if (in_size > sz) {
-				rc = PKCS11_CKR_DATA_LEN_RANGE;
-				break;
-			}
-			res = TEE_AsymmetricEncrypt(proc->tee_op_handle,
-						    tee_attrs, tee_attrs_count,
-						    in_buf, in_size,
-						    out_buf, &out_size);
-			output_data = true;
-			rc = tee2pkcs_error(res);
-			if (rc == PKCS11_CKR_ARGUMENTS_BAD)
-				rc = PKCS11_CKR_DATA_LEN_RANGE;
-			break;
-		case PKCS11_FUNCTION_DECRYPT:
-			/*
-			 * Input message size shall be at most the key size
-			 * As decrypting with raw RSA can be unsafe, it
-			 * remains the responsibility of the encryption
-			 * instance to have prolerly padded its message.
-			 */
-			if (in_size > sz) {
-				rc = PKCS11_CKR_ENCRYPTED_DATA_LEN_RANGE;
-				break;
-			}
-
-			res = TEE_AsymmetricDecrypt(proc->tee_op_handle,
-						    tee_attrs, tee_attrs_count,
-						    in_buf, in_size,
-						    out_buf, &out_size);
-			output_data = true;
-			rc = tee2pkcs_error(res);
-			if (rc == PKCS11_CKR_ARGUMENTS_BAD)
-				rc = PKCS11_CKR_ENCRYPTED_DATA_LEN_RANGE;
-			break;
-		case PKCS11_FUNCTION_SIGN:
-			/*
-			 * GP TEE API only allows Decrypt, not Verify operation,
-			 * on TEE_ALG_RSA_NOPAD. Be a bit strict on the size and
-			 * content of the message and ensure the generate
-			 * signature as the size of the modulus (@sz here).
-			 *
-			 * It remains the responsibility of the client to have
-			 * a safe padding scheme for the provided message data.
-			 */
-			if (in_size != sz) {
-				EMSG("Invalid data size %"PRIu32" != %zu",
-				     in_size, sz);
-				rc = PKCS11_CKR_DATA_LEN_RANGE;
-				break;
-			}
-
-			if (out_size < sz) {
-				rc = PKCS11_CKR_BUFFER_TOO_SMALL;
-				out_size = sz;
-				output_data = true;
-				break;
-			}
-
-			temp_size = sz;
-			temp_buf = proc->extra_ctx;
-			res = TEE_AsymmetricDecrypt(proc->tee_op_handle,
-						    tee_attrs, tee_attrs_count,
-						    in_buf, in_size,
-						    temp_buf, &temp_size);
-			if (!res && temp_size != sz) {
-				EMSG("CMK_RSA_X509: signature size %zu != %zu",
-				     temp_size, sz);
-				rc = PKCS11_CKR_DATA_INVALID;
-				break;
-			}
-			if (!res) {
-				TEE_MemMove(out_buf, temp_buf, sz);
-				TEE_MemFill(temp_buf, 0xa5, sz);
-			}
-			output_data = true;
-			rc = tee2pkcs_error(res);
-			out_size = sz;
-			break;
-		case PKCS11_FUNCTION_VERIFY:
-			/*
-			 * GP TEE API only allows Encrypt, not Verify operation,
-			 * on TEE_ALG_RSA_NOPAD. Encrypt signature in
-			 * temporary buffer preallocated to the size of the key.
-			 */
-			temp_size = sz;
-			temp_buf = proc->extra_ctx;
-			res = TEE_AsymmetricEncrypt(proc->tee_op_handle,
-						    tee_attrs, tee_attrs_count,
-						    in2_buf, in2_size,
-						    temp_buf, &temp_size);
-			rc = tee2pkcs_error(res);
-			if (rc == PKCS11_CKR_OK) {
-				/*
-				 * Skip nul bytes heading message before
-				 * comparing encrypted signature.
-				 */
-				char *ptr = in_buf;
-				size_t n = 0;
-
-				for (n = 0; n < in_size; n++)
-					if (ptr[n])
-						break;
-				in_size -= n;
-				ptr += n;
-				if (n > 1)
-					IMSG("Unsafe signature: skip %zu bytes",
-					     n);
-
-				if (temp_size != in_size ||
-				    consttime_memcmp(temp_buf, ptr, in_size))
-					rc = PKCS11_CKR_SIGNATURE_INVALID;
-			}
-			break;
-		default:
-			TEE_Panic(function);
-			break;
-		}
+		rc = step_rsa_x_509(proc, function, tee_attrs, tee_attrs_count,
+				    in_buf, in_size, in2_buf, in2_size, out_buf,
+				    &out_size, sz);
+		output_data = function == PKCS11_FUNCTION_ENCRYPT ||
+			      function == PKCS11_FUNCTION_DECRYPT ||
+			      function == PKCS11_FUNCTION_SIGN;
 		break;
 
 	case PKCS11_CKM_ECDSA_SHA1:
