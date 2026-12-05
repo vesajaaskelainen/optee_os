@@ -163,6 +163,30 @@
 #define TEE_MLDSA_HEDGE_DETERMINISTIC_REQUIRED	2
 
 /*
+ * SLH-DSA (FIPS 205)
+ *
+ * The signature parameters of ML-DSA above apply to TEE_ALG_SLHDSA as well,
+ * except TEE_ATTR_MLDSA_EXTERNAL_MU: TEE_ATTR_MLDSA_CTX, TEE_ATTR_MLDSA_HEDGE
+ * (TEE_MLDSA_HEDGE_DETERMINISTIC_REQUIRED for opt_rand = PK.seed) and
+ * TEE_ATTR_MLDSA_PREHASH for HashSLH-DSA.
+ *
+ * Signing refuses messages longer than CFG_CRYPTO_SLHDSA_MAX_MSG_SIZE with
+ * TEE_ERROR_BAD_PARAMETERS (16 KiB by default): use HashSLH-DSA for them.
+ *
+ * GP v1.4 defines no attribute for the private key of
+ * TEE_TYPE_SLHDSA_KEYPAIR. TEE_ATTR_SLHDSA_PRIVATE_KEY is the private key of
+ * FIPS 205 section 9.1, SK.seed || SK.prf || PK.seed || PK.root (4n bytes).
+ *
+ * GP v1.4 names TEE_ATTR_SLHDSA_FAST and TEE_ATTR_SLHDSA_SMALL as the values
+ * of TEE_ATTR_OPTIMIZATION without defining them: the "f" parameter sets
+ * (fast signing) and the "s" parameter sets (small signatures).
+ */
+#define TEE_ATTR_SLHDSA_PRIVATE_KEY		0xC00006C5
+
+#define TEE_ATTR_SLHDSA_FAST			1
+#define TEE_ATTR_SLHDSA_SMALL			2
+
+/*
  * Implementation-specific object storage constants
  */
 
