@@ -362,6 +362,7 @@ static const struct any_id __maybe_unused string_key_type[] = {
 	PKCS11_ID(PKCS11_CKK_EC_MONTGOMERY),
 	PKCS11_ID(PKCS11_CKK_HKDF),
 	PKCS11_ID(PKCS11_CKK_ML_DSA),
+	PKCS11_ID(PKCS11_CKK_SLH_DSA),
 	PKCS11_ID(PKCS11_CKK_ML_KEM),
 	PKCS11_ID(PKCS11_CKK_RSA),
 	PKCS11_ID(PKCS11_CKK_UNDEFINED_ID)
@@ -537,6 +538,7 @@ bool key_type_is_asymm_key(uint32_t id)
 	case PKCS11_CKK_ML_DSA:
 	case PKCS11_CKK_ML_KEM:
 	case PKCS11_CKK_RSA:
+	case PKCS11_CKK_SLH_DSA:
 		return true;
 	default:
 		return false;
