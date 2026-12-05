@@ -544,6 +544,27 @@ init_tee_operation(struct pkcs11_session *session,
 	return rc;
 }
 
+/* Ed25519ph: the SHA-512 of the data, RFC 8032 section 5.1 */
+static enum pkcs11_rc eddsa_prehash(const void *data, size_t size,
+				    void **hash, size_t *hash_size)
+{
+	TEE_OperationHandle op = TEE_HANDLE_NULL;
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	*hash_size = TEE_SHA512_HASH_SIZE;
+	*hash = TEE_Malloc(*hash_size, 0);
+	if (!*hash)
+		return PKCS11_CKR_DEVICE_MEMORY;
+
+	res = TEE_AllocateOperation(&op, TEE_ALG_SHA512, TEE_MODE_DIGEST, 0);
+	if (!res) {
+		res = TEE_DigestDoFinal(op, data, size, *hash, hash_size);
+		TEE_FreeOperation(op);
+	}
+
+	return tee2pkcs_error(res);
+}
+
 enum pkcs11_rc init_asymm_operation(struct pkcs11_session *session,
 				    enum processing_func function,
 				    struct pkcs11_attribute_head *proc_params,
@@ -916,6 +937,21 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 		rc = mldsa_mu_tee_attrs(proc, &tee_attrs, &tee_attrs_count);
 		if (rc)
 			goto out;
+		break;
+	case PKCS11_CKM_EDDSA:
+		/*
+		 * Ed25519ph signs the SHA-512 of the data: GP TEE Internal
+		 * Core API v1.3.1 table 6-8 takes the pre-hashed message.
+		 */
+		if (!eddsa_ctx->flag)
+			break;
+
+		rc = eddsa_prehash(in_buf, in_size, &hash_buf, &hash_size);
+		if (rc)
+			goto out;
+
+		in_buf = hash_buf;
+		in_size = hash_size;
 		break;
 	default:
 		break;
