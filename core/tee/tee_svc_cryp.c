@@ -2556,7 +2556,15 @@ static TEE_Result get_ec_key_size(uint32_t curve, size_t *key_size)
 		break;
 	case TEE_ECC_CURVE_SM2:
 	case TEE_ECC_CURVE_25519:
+	case TEE_ECC_CURVE_BSI_P256r1:
+	case TEE_ECC_CURVE_SEC_P256k1:
 		*key_size = 256;
+		break;
+	case TEE_ECC_CURVE_BSI_P384r1:
+		*key_size = 384;
+		break;
+	case TEE_ECC_CURVE_BSI_P512r1:
+		*key_size = 512;
 		break;
 	default:
 		return TEE_ERROR_NOT_SUPPORTED;
@@ -5259,6 +5267,16 @@ dh_out:
 			break;
 		case TEE_ECC_CURVE_NIST_P521:
 			alloc_size = 521;
+			break;
+		case TEE_ECC_CURVE_BSI_P256r1:
+		case TEE_ECC_CURVE_SEC_P256k1:
+			alloc_size = 256;
+			break;
+		case TEE_ECC_CURVE_BSI_P384r1:
+			alloc_size = 384;
+			break;
+		case TEE_ECC_CURVE_BSI_P512r1:
+			alloc_size = 512;
 			break;
 		default:
 			res = TEE_ERROR_NOT_IMPLEMENTED;

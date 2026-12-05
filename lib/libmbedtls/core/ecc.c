@@ -48,6 +48,14 @@ static mbedtls_ecp_group_id curve_to_group_id(uint32_t curve)
 		return MBEDTLS_ECP_DP_SECP384R1;
 	case TEE_ECC_CURVE_NIST_P521:
 		return MBEDTLS_ECP_DP_SECP521R1;
+	case TEE_ECC_CURVE_BSI_P256r1:
+		return MBEDTLS_ECP_DP_BP256R1;
+	case TEE_ECC_CURVE_BSI_P384r1:
+		return MBEDTLS_ECP_DP_BP384R1;
+	case TEE_ECC_CURVE_BSI_P512r1:
+		return MBEDTLS_ECP_DP_BP512R1;
+	case TEE_ECC_CURVE_SEC_P256k1:
+		return MBEDTLS_ECP_DP_SECP256K1;
 	case TEE_ECC_CURVE_SM2:
 		return MBEDTLS_ECP_DP_SM2;
 	default:
@@ -130,6 +138,19 @@ static TEE_Result ecc_get_keysize(uint32_t curve, uint32_t algo,
 	case TEE_ECC_CURVE_NIST_P521:
 		*key_size_bits = 521;
 		*key_size_bytes = 66;
+		break;
+	case TEE_ECC_CURVE_BSI_P256r1:
+	case TEE_ECC_CURVE_SEC_P256k1:
+		*key_size_bits = 256;
+		*key_size_bytes = 32;
+		break;
+	case TEE_ECC_CURVE_BSI_P384r1:
+		*key_size_bits = 384;
+		*key_size_bytes = 48;
+		break;
+	case TEE_ECC_CURVE_BSI_P512r1:
+		*key_size_bits = 512;
+		*key_size_bytes = 64;
 		break;
 	case TEE_ECC_CURVE_SM2:
 		*key_size_bits = 256;
