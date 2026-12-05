@@ -118,9 +118,12 @@ static const bool crypto_octa_en =
 static const bool crypto_nistpqc_crystals_en =
 	IS_ENABLED(CFG_CRYPTO_MLKEM) && IS_ENABLED(CFG_CRYPTO_MLDSA);
 
+/* GP TEE Internal Core API v1.4: SLH-DSA */
+static const bool crypto_nistpqc_slhdsa_en = IS_ENABLED(CFG_CRYPTO_SLHDSA);
+
 /*
- * GP TEE Internal Core API v1.4: SLH-DSA, Falcon, FrodoKEM, NTRU and the
- * stateful hash-based signatures LMS, XMSS and WOTS are not supported
+ * GP TEE Internal Core API v1.4: Falcon, FrodoKEM, NTRU and the stateful
+ * hash-based signatures LMS, XMSS and WOTS are not supported
  */
 static const bool crypto_not_supported;
 
@@ -511,8 +514,8 @@ const struct tee_props tee_propset_tee[] = {
 	{
 		.name = "gpd.tee.cryptography.NISTpqc.SLHDSA",
 		.prop_type = USER_TA_PROP_TYPE_BOOL,
-		.data = &crypto_not_supported,
-		.len = sizeof(crypto_not_supported)
+		.data = &crypto_nistpqc_slhdsa_en,
+		.len = sizeof(crypto_nistpqc_slhdsa_en)
 	},
 	{
 		.name = "gpd.tee.cryptography.statefulVerification",

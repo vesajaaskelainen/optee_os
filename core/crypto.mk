@@ -95,6 +95,11 @@ CFG_CRYPTO_MLDSA_REDUCE_RAM ?= y
 # core/lib/slhdsa-c, independently of CFG_CRYPTOLIB_NAME. slhdsa-c has no
 # release yet and its README does not recommend it for production.
 CFG_CRYPTO_SLHDSA ?= n
+# Longest message SLH-DSA signs (pure SLH-DSA; HashSLH-DSA signs a digest).
+# Signing reads the message twice, so the core copies it into its heap
+# first, next to the signature (up to 49856 bytes): the core heap must hold
+# both. Longer messages are refused; use HashSLH-DSA for them.
+CFG_CRYPTO_SLHDSA_MAX_MSG_SIZE ?= 16384
 
 # Authenticated encryption
 CFG_CRYPTO_CCM ?= y
