@@ -202,6 +202,12 @@ libdir = core/lib/mldsa-native
 include mk/lib.mk
 endif
 
+ifeq ($(CFG_CRYPTO_SLHDSA),y)
+libname = slhdsa
+libdir = core/lib/slhdsa-c
+include mk/lib.mk
+endif
+
 #
 # Do main source
 #

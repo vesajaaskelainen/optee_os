@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Post-quantum asymmetric primitives: ML-KEM (FIPS 203) and ML-DSA
- * (FIPS 204).
+ * Post-quantum asymmetric primitives: ML-KEM (FIPS 203), ML-DSA
+ * (FIPS 204) and SLH-DSA (FIPS 205).
  *
  * Parameter sets are identified the same way as the key size of the
  * corresponding GlobalPlatform object types (TEE Internal Core API v1.4):
@@ -178,5 +178,90 @@ TEE_Result crypto_acipher_mldsa_verify(struct mldsa_public_key *key,
 				       const struct mldsa_sign_params *params,
 				       const uint8_t *msg, size_t msg_len,
 				       const uint8_t *sig, size_t sig_len);
+
+/* SLH-DSA, FIPS 205 */
+
+/* The 12 parameter sets of FIPS 205 table 2, in its order */
+enum slhdsa_param_set {
+	SLHDSA_SHA2_128S = 1,
+	SLHDSA_SHAKE_128S,
+	SLHDSA_SHA2_128F,
+	SLHDSA_SHAKE_128F,
+	SLHDSA_SHA2_192S,
+	SLHDSA_SHAKE_192S,
+	SLHDSA_SHA2_192F,
+	SLHDSA_SHAKE_192F,
+	SLHDSA_SHA2_256S,
+	SLHDSA_SHAKE_256S,
+	SLHDSA_SHA2_256F,
+	SLHDSA_SHAKE_256F,
+};
+
+#define SLHDSA_CTX_MAX_SIZE	255
+/* Largest public key, 2n with n = 32; the private key is twice it */
+#define SLHDSA_MAX_PK_SIZE	64
+
+/*
+ * A private key is SK.seed || SK.prf || PK.seed || PK.root (FIPS 205
+ * section 9.1), n bytes each; the public key, PK.seed || PK.root, is its
+ * second half.
+ */
+struct slhdsa_keypair {
+	uint32_t param_set;	/* enum slhdsa_param_set */
+	struct pqc_buf sk;
+	struct pqc_buf pk;
+};
+
+struct slhdsa_public_key {
+	uint32_t param_set;
+	struct pqc_buf pk;
+};
+
+struct slhdsa_sign_params {
+	const uint8_t *ctx;	/* context string, up to 255 bytes */
+	size_t ctx_len;
+	/* HashSLH-DSA with this hash (FIPS 205 section 10.2), or pure */
+	enum mldsa_prehash prehash;
+	/* Deterministic variant (opt_rand = PK.seed) instead of hedged */
+	bool deterministic;
+};
+
+/* Sizes in bytes, 0 for an unsupported parameter set */
+size_t crypto_slhdsa_pk_size(uint32_t param_set);
+size_t crypto_slhdsa_sk_size(uint32_t param_set);
+size_t crypto_slhdsa_sig_size(uint32_t param_set);
+/* Security parameter n in bytes: 16, 24 or 32 */
+size_t crypto_slhdsa_n(uint32_t param_set);
+
+TEE_Result crypto_acipher_alloc_slhdsa_keypair(struct slhdsa_keypair *key,
+					       uint32_t param_set);
+TEE_Result
+crypto_acipher_alloc_slhdsa_public_key(struct slhdsa_public_key *key,
+				       uint32_t param_set);
+void crypto_acipher_free_slhdsa_keypair(struct slhdsa_keypair *key);
+void crypto_acipher_free_slhdsa_public_key(struct slhdsa_public_key *key);
+
+/* Generate a key pair with crypto_rng_read() (slh_keygen) */
+TEE_Result crypto_acipher_gen_slhdsa_key(struct slhdsa_keypair *key);
+/*
+ * Validate an imported key pair: PK.root must be the root of SK.seed and
+ * PK.seed (slh_keygen_internal), and key->pk the second half of key->sk
+ */
+TEE_Result crypto_acipher_slhdsa_check_keypair(struct slhdsa_keypair *key);
+
+/*
+ * @msg is the message, or for HashSLH-DSA the digest of the message,
+ * computed by the caller as for HashML-DSA. @sig_len is in: buffer size,
+ * out: signature size.
+ */
+TEE_Result crypto_acipher_slhdsa_sign(struct slhdsa_keypair *key,
+				      const struct slhdsa_sign_params *params,
+				      const uint8_t *msg, size_t msg_len,
+				      uint8_t *sig, size_t *sig_len);
+/* Returns TEE_ERROR_SIGNATURE_INVALID if the signature does not verify */
+TEE_Result crypto_acipher_slhdsa_verify(struct slhdsa_public_key *key,
+					const struct slhdsa_sign_params *params,
+					const uint8_t *msg, size_t msg_len,
+					const uint8_t *sig, size_t sig_len);
 
 #endif /* __CRYPTO_CRYPTO_PQC_H */
