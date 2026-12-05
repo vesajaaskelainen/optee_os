@@ -1114,12 +1114,11 @@ enum pkcs11_rc pkcs2tee_param_ecdh(struct pkcs11_attribute_head *proc_params,
 		return PKCS11_CKR_ARGUMENTS_BAD;
 	}
 
+	/* The uncompressed point 04 || X || Y: not DER, of any curve size */
 	*pub_size -= sizeof(uint8_t);
 
-	if (*pub_size >= 0x80) {
-		EMSG("DER long definitive form not yet supported");
-		return PKCS11_CKR_ARGUMENTS_BAD;
-	}
+	if (!*pub_size || *pub_size % 2)
+		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
 
 	rc = serialargs_get_ptr(&args, pub_data, *pub_size);
 	if (rc)
