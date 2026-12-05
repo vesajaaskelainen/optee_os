@@ -516,7 +516,7 @@ static const uint32_t eddsa_private_key_opt_or_null[] = {
 	PKCS11_CKA_EC_POINT,
 };
 
-/* PKCS#11 v3.2 ML-DSA and ML-KEM keys (+public/private_key_xxx) */
+/* PKCS#11 v3.2 ML-DSA, ML-KEM and SLH-DSA keys (+public/private_key_xxx) */
 static const uint32_t pqc_public_key_mandated[] = {
 	PKCS11_CKA_PARAMETER_SET,
 };
@@ -531,12 +531,20 @@ static const uint32_t pqc_private_key_opt_or_null[] = {
 	PKCS11_CKA_VALUE,
 };
 
-/* Check the key values of an imported ML-DSA or ML-KEM key */
+/* An SLH-DSA private key has no seed: CKA_VALUE holds SK.seed and SK.prf */
+static const uint32_t slhdsa_private_key_opt_or_null[] = {
+	PKCS11_CKA_PARAMETER_SET,
+	PKCS11_CKA_VALUE,
+};
+
+/* Check the key values of an imported ML-DSA, ML-KEM or SLH-DSA key */
 static enum pkcs11_rc pqc_check_imported_attrs(struct obj_attrs *attrs)
 {
 	switch (get_key_type(attrs)) {
 	case PKCS11_CKK_ML_DSA:
 		return mldsa_check_imported_attrs(attrs);
+	case PKCS11_CKK_SLH_DSA:
+		return slhdsa_check_imported_attrs(attrs);
 	case PKCS11_CKK_ML_KEM:
 		return mlkem_check_imported_attrs(attrs);
 	default:
@@ -858,6 +866,7 @@ static enum pkcs11_rc create_pub_key_attributes(struct obj_attrs **out,
 		break;
 	case PKCS11_CKK_ML_DSA:
 	case PKCS11_CKK_ML_KEM:
+	case PKCS11_CKK_SLH_DSA:
 		mandated = pqc_public_key_mandated;
 		oon = pqc_public_key_opt_or_null;
 		mandated_count = ARRAY_SIZE(pqc_public_key_mandated);
@@ -981,6 +990,10 @@ static enum pkcs11_rc create_priv_key_attributes(struct obj_attrs **out,
 	case PKCS11_CKK_ML_KEM:
 		oon = pqc_private_key_opt_or_null;
 		oon_count = ARRAY_SIZE(pqc_private_key_opt_or_null);
+		break;
+	case PKCS11_CKK_SLH_DSA:
+		oon = slhdsa_private_key_opt_or_null;
+		oon_count = ARRAY_SIZE(slhdsa_private_key_opt_or_null);
 		break;
 	default:
 		EMSG("Invalid key type %#"PRIx32"/%s",
@@ -1392,6 +1405,10 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 			class = template_class;
 			type = PKCS11_CKK_ML_KEM;
 			break;
+		case PKCS11_CKM_SLH_DSA_KEY_PAIR_GEN:
+			class = template_class;
+			type = PKCS11_CKK_SLH_DSA;
+			break;
 		case PKCS11_CKM_EC_KEY_PAIR_GEN:
 			class = template_class;
 			type = PKCS11_CKK_EC;
@@ -1569,6 +1586,14 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
 		if ((get_class(temp) != PKCS11_CKO_PUBLIC_KEY &&
 		     get_class(temp) != PKCS11_CKO_PRIVATE_KEY) ||
 		    get_key_type(temp) != PKCS11_CKK_ML_KEM) {
+			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
+			goto out;
+		}
+		break;
+	case PKCS11_CKM_SLH_DSA_KEY_PAIR_GEN:
+		if ((get_class(temp) != PKCS11_CKO_PUBLIC_KEY &&
+		     get_class(temp) != PKCS11_CKO_PRIVATE_KEY) ||
+		    get_key_type(temp) != PKCS11_CKK_SLH_DSA) {
 			rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
 			goto out;
 		}
@@ -1977,6 +2002,7 @@ check_created_attrs_against_processing(uint32_t proc_id,
 	case PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN:
 	case PKCS11_CKM_ML_DSA_KEY_PAIR_GEN:
 	case PKCS11_CKM_ML_KEM_KEY_PAIR_GEN:
+	case PKCS11_CKM_SLH_DSA_KEY_PAIR_GEN:
 		assert(check_attr_bval(proc_id, head, PKCS11_CKA_LOCAL, true));
 		break;
 	default:
@@ -2014,6 +2040,9 @@ check_created_attrs_against_processing(uint32_t proc_id,
 		break;
 	case PKCS11_CKM_ML_KEM_KEY_PAIR_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_ML_KEM);
+		break;
+	case PKCS11_CKM_SLH_DSA_KEY_PAIR_GEN:
+		assert(get_key_type(head) == PKCS11_CKK_SLH_DSA);
 		break;
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 		assert(get_key_type(head) == PKCS11_CKK_EC);
@@ -2192,6 +2221,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 		case PKCS11_CKK_EC_MONTGOMERY:
 		case PKCS11_CKK_ML_DSA:
 		case PKCS11_CKK_ML_KEM:
+		case PKCS11_CKK_SLH_DSA:
 			break;
 		default:
 			return PKCS11_CKR_TEMPLATE_INCONSISTENT;
@@ -2205,6 +2235,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 		case PKCS11_CKK_EC_MONTGOMERY:
 		case PKCS11_CKK_ML_DSA:
 		case PKCS11_CKK_ML_KEM:
+		case PKCS11_CKK_SLH_DSA:
 			break;
 		default:
 			return PKCS11_CKR_TEMPLATE_INCONSISTENT;
@@ -2222,6 +2253,7 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
 	/* The parameter set defines the key size */
 	case PKCS11_CKK_ML_DSA:
 	case PKCS11_CKK_ML_KEM:
+	case PKCS11_CKK_SLH_DSA:
 		return PKCS11_CKR_OK;
 	default:
 		break;
@@ -2512,6 +2544,33 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
 	case PKCS11_CKM_HASH_ML_DSA_SHAKE128:
 	case PKCS11_CKM_HASH_ML_DSA_SHAKE256:
 		if (key_type != PKCS11_CKK_ML_DSA) {
+			EMSG("Invalid key %s for mechanism %s",
+			     id2str_type(key_type, key_class),
+			     id2str_proc(proc_id));
+			return PKCS11_CKR_KEY_TYPE_INCONSISTENT;
+		}
+		if (key_class != PKCS11_CKO_PUBLIC_KEY &&
+		    key_class != PKCS11_CKO_PRIVATE_KEY) {
+			EMSG("Invalid key class for mechanism %s",
+			     id2str_proc(proc_id));
+
+			return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
+		}
+		break;
+
+	case PKCS11_CKM_SLH_DSA:
+	case PKCS11_CKM_HASH_SLH_DSA:
+	case PKCS11_CKM_HASH_SLH_DSA_SHA224:
+	case PKCS11_CKM_HASH_SLH_DSA_SHA256:
+	case PKCS11_CKM_HASH_SLH_DSA_SHA384:
+	case PKCS11_CKM_HASH_SLH_DSA_SHA512:
+	case PKCS11_CKM_HASH_SLH_DSA_SHA3_224:
+	case PKCS11_CKM_HASH_SLH_DSA_SHA3_256:
+	case PKCS11_CKM_HASH_SLH_DSA_SHA3_384:
+	case PKCS11_CKM_HASH_SLH_DSA_SHA3_512:
+	case PKCS11_CKM_HASH_SLH_DSA_SHAKE128:
+	case PKCS11_CKM_HASH_SLH_DSA_SHAKE256:
+		if (key_type != PKCS11_CKK_SLH_DSA) {
 			EMSG("Invalid key %s for mechanism %s",
 			     id2str_type(key_type, key_class),
 			     id2str_proc(proc_id));

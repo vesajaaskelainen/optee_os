@@ -204,6 +204,9 @@ size_t get_object_key_bit_size(struct pkcs11_object *obj)
 	case PKCS11_CKK_ML_KEM:
 		/* The TEE key size is the parameter set: 512, 768 or 1024 */
 		return mlkem_get_tee_key_size(attrs);
+	case PKCS11_CKK_SLH_DSA:
+		/* The TEE key size is 8n: 128, 192 or 256 */
+		return slhdsa_get_tee_key_size(attrs);
 	default:
 		TEE_Panic(0);
 		return 0;
@@ -583,6 +586,9 @@ enum pkcs11_rc entry_generate_key_pair(struct pkcs11_client *client,
 		break;
 	case PKCS11_CKM_ML_KEM_KEY_PAIR_GEN:
 		rc = generate_mlkem_keys(proc_params, &pub_head, &priv_head);
+		break;
+	case PKCS11_CKM_SLH_DSA_KEY_PAIR_GEN:
+		rc = generate_slhdsa_keys(proc_params, &pub_head, &priv_head);
 		break;
 	case PKCS11_CKM_EC_KEY_PAIR_GEN:
 		rc = generate_ec_keys(proc_params, &pub_head, &priv_head);
