@@ -16,7 +16,7 @@
 #include "pkcs11_helpers.h"
 #include "pkcs11_token.h"
 #include "processing.h"
-#include "processing_x25519.h"
+#include "processing_montgomery.h"
 #include "serializer.h"
 
 bool processing_is_tee_asymm(uint32_t proc_id)
@@ -233,11 +233,10 @@ static enum pkcs11_rc pkcs2tee_key_type(uint32_t *tee_type,
 			*tee_type = TEE_TYPE_ED25519_PUBLIC_KEY;
 		break;
 	case PKCS11_CKK_EC_MONTGOMERY:
-		/* X25519 derivation is the only use, with the private key */
+		/* X25519 or X448 derivation, with a private key, is the use */
 		if (class != PKCS11_CKO_PRIVATE_KEY)
 			return PKCS11_CKR_KEY_TYPE_INCONSISTENT;
-		*tee_type = TEE_TYPE_X25519_KEYPAIR;
-		break;
+		return montgomery_tee_type(obj, tee_type, NULL);
 	case PKCS11_CKK_ML_DSA:
 		if (class == PKCS11_CKO_PRIVATE_KEY)
 			*tee_type = TEE_TYPE_MLDSA_KEYPAIR;
@@ -389,7 +388,8 @@ static enum pkcs11_rc load_tee_key(struct pkcs11_session *session,
 				class == PKCS11_CKO_PRIVATE_KEY));
 			goto key_ready;
 		case PKCS11_CKK_EC_MONTGOMERY:
-			assert(obj->key_type == TEE_TYPE_X25519_KEYPAIR &&
+			assert((obj->key_type == TEE_TYPE_X25519_KEYPAIR ||
+				obj->key_type == TEE_TYPE_X448_KEYPAIR) &&
 			       class == PKCS11_CKO_PRIVATE_KEY);
 			goto key_ready;
 		default:
@@ -421,8 +421,8 @@ static enum pkcs11_rc load_tee_key(struct pkcs11_session *session,
 					      obj);
 		break;
 	case PKCS11_CKK_EC_MONTGOMERY:
-		rc = load_tee_x25519_key_attrs(&tee_attrs, &tee_attrs_count,
-					       obj);
+		rc = load_tee_montgomery_key_attrs(&tee_attrs,
+						   &tee_attrs_count, obj);
 		break;
 	case PKCS11_CKK_ML_DSA:
 		rc = load_tee_mldsa_key_attrs(&tee_attrs, &tee_attrs_count,
@@ -1353,6 +1353,7 @@ enum pkcs11_rc do_asymm_derivation(struct pkcs11_session *session,
 	uint32_t key_bit_size = 0;
 	void *a_ptr = NULL;
 	size_t a_size = 0;
+	uint32_t pub_attr = 0;
 
 	/* Remove default attribute set at template sanitization */
 	if (remove_empty_attribute(head, PKCS11_CKA_VALUE))
@@ -1376,14 +1377,17 @@ enum pkcs11_rc do_asymm_derivation(struct pkcs11_session *session,
 
 	switch (proc_params->id) {
 	case PKCS11_CKM_ECDH1_DERIVE:
-		if (info.algorithm == TEE_ALG_X25519) {
-			rc = pkcs2tee_param_x25519(proc_params, &a_ptr);
+		if (info.algorithm == TEE_ALG_X25519 ||
+		    info.algorithm == TEE_ALG_X448) {
+			rc = pkcs2tee_param_montgomery(proc_params,
+						       info.algorithm,
+						       &pub_attr, &a_ptr,
+						       &a_size);
 			if (rc)
 				goto out;
 
 			TEE_InitRefAttribute(&tee_attrs[tee_attrs_count],
-					     TEE_ATTR_X25519_PUBLIC_VALUE,
-					     a_ptr, X25519_KEY_SIZE);
+					     pub_attr, a_ptr, a_size);
 			tee_attrs_count++;
 			break;
 		}

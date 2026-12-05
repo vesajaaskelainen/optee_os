@@ -14,6 +14,7 @@
 #include "object.h"
 #include "pkcs11_token.h"
 #include "processing.h"
+#include "processing_montgomery.h"
 
 /*
  * DER encoded EC parameters generated with script:
@@ -979,8 +980,9 @@ enum pkcs11_rc pkcs2tee_algo_ecdh(uint32_t *tee_id,
 	}
 
 	if (get_key_type(obj->attributes) == PKCS11_CKK_EC_MONTGOMERY) {
-		*tee_id = TEE_ALG_X25519;
-		return PKCS11_CKR_OK;
+		uint32_t tee_type = 0;
+
+		return montgomery_tee_type(obj, &tee_type, tee_id);
 	}
 
 	switch (get_object_key_bit_size(obj)) {

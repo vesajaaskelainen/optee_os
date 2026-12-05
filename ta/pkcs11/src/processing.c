@@ -19,7 +19,7 @@
 #include "pkcs11_token.h"
 #include "processing.h"
 #include "processing_pbkdf2.h"
-#include "processing_x25519.h"
+#include "processing_montgomery.h"
 #include "serializer.h"
 
 static enum pkcs11_rc get_ready_session(struct pkcs11_session *session)
@@ -185,11 +185,10 @@ size_t get_object_key_bit_size(struct pkcs11_object *obj)
 		return a_size * 8;
 	case PKCS11_CKK_EC_MONTGOMERY:
 		if (get_attribute_ptr(attrs, PKCS11_CKA_EC_PARAMS,
-				      &a_ptr, &a_size) || !a_ptr ||
-		    !ec_params_is_curve25519(a_ptr, a_size))
+				      &a_ptr, &a_size) || !a_ptr)
 			return 0;
 
-		return X25519_KEY_BITS;
+		return montgomery_key_bits(a_ptr, a_size);
 	case PKCS11_CKK_ML_DSA:
 		/* The TEE key size is the parameter set: 44, 65 or 87 */
 		return mldsa_get_tee_key_size(attrs);
@@ -580,7 +579,8 @@ enum pkcs11_rc entry_generate_key_pair(struct pkcs11_client *client,
 		rc = generate_ec_keys(proc_params, &pub_head, &priv_head);
 		break;
 	case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
-		rc = generate_x25519_keys(proc_params, &pub_head, &priv_head);
+		rc = generate_montgomery_keys(proc_params, &pub_head,
+					      &priv_head);
 		break;
 	case PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN:
 		rc = generate_rsa_keys(proc_params, &pub_head, &priv_head);

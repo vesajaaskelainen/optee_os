@@ -11,6 +11,7 @@
 #include <tee_internal_api_extensions.h>
 
 #include "pkcs11_helpers.h"
+#include "processing_montgomery.h"
 #include "token_capabilities.h"
 
 #define ALLOWED_PKCS11_CKFM	\
@@ -560,9 +561,9 @@ void pkcs11_mechanism_supported_key_sizes(uint32_t proc_id,
 		*max_key_size = 512;
 		break;
 	case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
-		/* Field size in bits, 255 or 448: only curve25519 supported */
+		/* Field size in bits: 255 for curve25519, 448 for curve448 */
 		*min_key_size = 255;
-		*max_key_size = 255;
+		*max_key_size = montgomery_max_field_bits();
 		break;
 	case PKCS11_CKM_ML_KEM_KEY_PAIR_GEN:
 	case PKCS11_CKM_ML_KEM:
