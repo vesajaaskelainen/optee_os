@@ -3277,6 +3277,30 @@ int rand(void)
 	return rc & RAND_MAX;
 }
 
+/*
+ * The curves of ECDSA and ECDH with the identifiers of any hash: those both
+ * crypto libraries of the core have, as libutee does not know which one
+ * the core uses. mbedTLS lacks brainpoolP320r1 and the twisted Brainpool
+ * curves, so they are not offered.
+ */
+static bool ecc_generic_curve(uint32_t element)
+{
+	switch (element) {
+	case TEE_ECC_CURVE_NIST_P192:
+	case TEE_ECC_CURVE_NIST_P224:
+	case TEE_ECC_CURVE_NIST_P256:
+	case TEE_ECC_CURVE_NIST_P384:
+	case TEE_ECC_CURVE_NIST_P521:
+	case TEE_ECC_CURVE_BSI_P256r1:
+	case TEE_ECC_CURVE_BSI_P384r1:
+	case TEE_ECC_CURVE_BSI_P512r1:
+	case TEE_ECC_CURVE_SEC_P256k1:
+		return true;
+	default:
+		return false;
+	}
+}
+
 TEE_Result TEE_IsAlgorithmSupported(uint32_t alg, uint32_t element)
 {
 	if (IS_ENABLED(CFG_CRYPTO_HKDF) && alg == TEE_ALG_HKDF)
@@ -3542,11 +3566,10 @@ TEE_Result TEE_IsAlgorithmSupported(uint32_t alg, uint32_t element)
 		     alg == TEE_ALG_ECDSA_SHA256 ||
 		     alg == TEE_ALG_ECDSA_SHA384 ||
 		     alg == TEE_ALG_ECDSA_SHA512) &&
-		    (element == TEE_ECC_CURVE_NIST_P192 ||
-		     element == TEE_ECC_CURVE_NIST_P224 ||
-		     element == TEE_ECC_CURVE_NIST_P256 ||
-		     element == TEE_ECC_CURVE_NIST_P384 ||
-		     element == TEE_ECC_CURVE_NIST_P521))
+		    ecc_generic_curve(element))
+			return TEE_SUCCESS;
+		if (alg == TEE_ALG_ECDH_DERIVE_SHARED_SECRET &&
+		    ecc_generic_curve(element))
 			return TEE_SUCCESS;
 		if ((alg == __OPTEE_ALG_ECDH_P192 ||
 		     alg == __OPTEE_ALG_ECDSA_P192 ||
