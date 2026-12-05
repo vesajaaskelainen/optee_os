@@ -22,7 +22,7 @@
 #include "pkcs11_helpers.h"
 #include "pkcs11_token.h"
 #include "processing.h"
-#include "processing_x25519.h"
+#include "processing_montgomery.h"
 #include "sanitize_object.h"
 #include "serializer.h"
 #include "token_capabilities.h"
@@ -917,7 +917,7 @@ create_pub_key_generated_attributes(struct obj_attrs **out,
 		break;
 	case PKCS11_CKK_EC_MONTGOMERY:
 		if (function == PKCS11_FUNCTION_IMPORT)
-			rc = check_x25519_key_attrs(out);
+			rc = check_montgomery_key_attrs(out);
 		break;
 	default:
 		/* no-op */
@@ -1182,7 +1182,7 @@ create_priv_key_hidden_attributes(struct obj_attrs **out,
 		break;
 	case PKCS11_CKK_EC_MONTGOMERY:
 		if (function == PKCS11_FUNCTION_IMPORT)
-			rc = check_x25519_key_attrs(out);
+			rc = check_montgomery_key_attrs(out);
 		break;
 	default:
 		/* no-op */
