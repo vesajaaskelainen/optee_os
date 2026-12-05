@@ -667,9 +667,10 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 			goto out;
 		}
 
+		/* GP: a = 1 and b = 0 select Ed25519ph, a = 0 does not */
 		if (eddsa_ctx->flag) {
 			TEE_InitValueAttribute(&tee_attrs[tee_attrs_count],
-					       TEE_ATTR_EDDSA_PREHASH, 0, 0);
+					       TEE_ATTR_EDDSA_PREHASH, 1, 0);
 			tee_attrs_count++;
 		}
 
