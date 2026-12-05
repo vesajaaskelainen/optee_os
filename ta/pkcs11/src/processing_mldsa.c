@@ -360,8 +360,9 @@ out:
 
 /*
  * CK_SIGN_ADDITIONAL_CONTEXT, or CK_HASH_SIGN_ADDITIONAL_CONTEXT for
- * CKM_HASH_ML_DSA, as serialized by libckteec: hedge variant, context
- * length, context [, hash mechanism].
+ * CKM_HASH_ML_DSA and CKM_HASH_SLH_DSA, as serialized by libckteec: hedge
+ * variant, context length, context [, hash mechanism]. SLH-DSA (FIPS 205)
+ * takes the same parameters as ML-DSA, in the TEE too.
  */
 enum pkcs11_rc
 pkcs2tee_proc_params_mldsa(struct active_processing *proc,
@@ -376,10 +377,17 @@ pkcs2tee_proc_params_mldsa(struct active_processing *proc,
 	uint32_t hash = 0;
 	uint32_t prehash = 0;
 	void *ctx_data = NULL;
+	uint32_t sig_len = 0;
 	int idx = 0;
 
-	idx = mldsa_set_index(obj->attributes);
-	if (idx < 0)
+	if (get_key_type(obj->attributes) == PKCS11_CKK_SLH_DSA) {
+		sig_len = slhdsa_get_sig_len(obj->attributes);
+	} else {
+		idx = mldsa_set_index(obj->attributes);
+		if (idx >= 0)
+			sig_len = mldsa_sets[idx].sig_len;
+	}
+	if (!sig_len)
 		return PKCS11_CKR_KEY_TYPE_INCONSISTENT;
 
 	serialargs_init(&args, proc_params->data, proc_params->size);
@@ -396,15 +404,17 @@ pkcs2tee_proc_params_mldsa(struct active_processing *proc,
 	if (rc)
 		return rc;
 
-	if (proc_params->id == PKCS11_CKM_HASH_ML_DSA) {
+	if (proc_params->id == PKCS11_CKM_HASH_ML_DSA ||
+	    proc_params->id == PKCS11_CKM_HASH_SLH_DSA) {
 		rc = serialargs_get_u32(&args, &hash);
 		if (rc)
 			return rc;
 		prehash = mldsa_prehash_algo(hash);
 		if (!prehash)
 			return PKCS11_CKR_MECHANISM_PARAM_INVALID;
-	} else if (proc_params->id != PKCS11_CKM_ML_DSA) {
-		/* CKM_HASH_ML_DSA_<hash>: the token computes the hash */
+	} else if (proc_params->id != PKCS11_CKM_ML_DSA &&
+		   proc_params->id != PKCS11_CKM_SLH_DSA) {
+		/* CKM_HASH_<ML|SLH>_DSA_<hash>: the token computes the hash */
 		prehash = proc->tee_hash_algo;
 	}
 
@@ -431,7 +441,7 @@ pkcs2tee_proc_params_mldsa(struct active_processing *proc,
 	ctx = proc->extra_ctx;
 	ctx->hedge = hedge;
 	ctx->prehash = prehash;
-	ctx->sig_len = mldsa_sets[idx].sig_len;
+	ctx->sig_len = sig_len;
 	ctx->mu_started = false;
 	ctx->ctx_len = ctx_len;
 	TEE_MemMove(ctx->ctx, ctx_data, ctx_len);

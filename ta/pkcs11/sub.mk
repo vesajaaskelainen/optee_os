@@ -8,6 +8,10 @@ CFG_PKCS11_TA_AUTH_TEE_IDENTITY ?= y
 # needs ML-DSA in the TEE core.
 CFG_PKCS11_TA_ML_DSA ?= $(CFG_CRYPTO_MLDSA)
 
+# When enabled, the token offers the SLH-DSA mechanisms of PKCS#11 v3.2.
+# This needs SLH-DSA in the TEE core.
+CFG_PKCS11_TA_SLH_DSA ?= $(CFG_CRYPTO_SLHDSA)
+
 # When enabled, the token offers the ML-KEM mechanisms of PKCS#11 v3.2 and
 # C_EncapsulateKey() / C_DecapsulateKey(). This needs ML-KEM in the TEE core.
 CFG_PKCS11_TA_ML_KEM ?= $(CFG_CRYPTO_MLKEM)

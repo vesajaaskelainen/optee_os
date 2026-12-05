@@ -372,6 +372,24 @@ enum pkcs11_rc mldsa_mu_final(struct active_processing *proc,
 enum pkcs11_rc mldsa_mu_tee_attrs(struct active_processing *proc,
 				  TEE_Attribute **tee_attrs, size_t *count);
 
+/*
+ * SLH-DSA crypto algorithm specific functions. The signature parameters
+ * are the ML-DSA ones: pkcs2tee_proc_params_mldsa(), mldsa_tee_attrs().
+ */
+size_t slhdsa_get_tee_key_size(struct obj_attrs *attrs);
+
+uint32_t slhdsa_get_sig_len(struct obj_attrs *attrs);
+
+enum pkcs11_rc slhdsa_check_imported_attrs(struct obj_attrs *attrs);
+
+enum pkcs11_rc load_tee_slhdsa_key_attrs(TEE_Attribute **tee_attrs,
+					 size_t *tee_count,
+					 struct pkcs11_object *obj);
+
+enum pkcs11_rc generate_slhdsa_keys(struct pkcs11_attribute_head *proc_params,
+				    struct obj_attrs **pub_head,
+				    struct obj_attrs **priv_head);
+
 size_t ecdsa_get_input_max_byte_size(TEE_OperationHandle op);
 
 /*
