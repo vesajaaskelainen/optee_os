@@ -620,40 +620,61 @@ enum pkcs11_rc pkcs2tee_algo_ecdsa(uint32_t *tee_id,
 				   struct pkcs11_attribute_head *proc_params,
 				   struct pkcs11_object *obj)
 {
+	void *a_ptr = NULL;
+	uint32_t a_size = 0;
+
+	/*
+	 * GP TEE Internal Core API v1.4 table B-2: the algorithm names the
+	 * hash of the digest, the key gives the curve.
+	 */
 	switch (proc_params->id) {
-	case PKCS11_CKM_ECDSA:
 	case PKCS11_CKM_ECDSA_SHA1:
+		*tee_id = TEE_ALG_ECDSA_SHA1;
+		return PKCS11_CKR_OK;
 	case PKCS11_CKM_ECDSA_SHA224:
+		*tee_id = TEE_ALG_ECDSA_SHA224;
+		return PKCS11_CKR_OK;
 	case PKCS11_CKM_ECDSA_SHA256:
+		*tee_id = TEE_ALG_ECDSA_SHA256;
+		return PKCS11_CKR_OK;
 	case PKCS11_CKM_ECDSA_SHA384:
+		*tee_id = TEE_ALG_ECDSA_SHA384;
+		return PKCS11_CKR_OK;
 	case PKCS11_CKM_ECDSA_SHA512:
+		*tee_id = TEE_ALG_ECDSA_SHA512;
+		return PKCS11_CKR_OK;
+	case PKCS11_CKM_ECDSA:
 		break;
 	default:
 		return PKCS11_CKR_GENERAL_ERROR;
 	}
 
 	/*
-	 * TODO: Fixing this in a way to support also other EC curves would
-	 * require OP-TEE to be updated for newer version of GlobalPlatform API
+	 * CKM_ECDSA signs data of any length, truncated to the size of the
+	 * curve, which the core accepts with any ECDSA algorithm. Take the
+	 * one of the hash of the size of the curve, which drivers of crypto
+	 * hardware may expect.
 	 */
-	switch (get_object_key_bit_size(obj)) {
-	case 192:
-		*tee_id = TEE_ALG_ECDSA_P192;
+	if (get_attribute_ptr(obj->attributes, PKCS11_CKA_EC_PARAMS, &a_ptr,
+			      &a_size) || !a_ptr ||
+	    !ec_params2tee_keysize(a_ptr, a_size))
+		return PKCS11_CKR_CURVE_NOT_SUPPORTED;
+
+	switch (ec_params2tee_curve(a_ptr, a_size)) {
+	case TEE_ECC_CURVE_NIST_P192:
+		*tee_id = TEE_ALG_ECDSA_SHA1;
 		break;
-	case 224:
-		*tee_id = TEE_ALG_ECDSA_P224;
+	case TEE_ECC_CURVE_NIST_P224:
+		*tee_id = TEE_ALG_ECDSA_SHA224;
 		break;
-	case 256:
-		*tee_id = TEE_ALG_ECDSA_P256;
+	case TEE_ECC_CURVE_NIST_P384:
+		*tee_id = TEE_ALG_ECDSA_SHA384;
 		break;
-	case 384:
-		*tee_id = TEE_ALG_ECDSA_P384;
-		break;
-	case 521:
-		*tee_id = TEE_ALG_ECDSA_P521;
+	case TEE_ECC_CURVE_NIST_P521:
+		*tee_id = TEE_ALG_ECDSA_SHA512;
 		break;
 	default:
-		TEE_Panic(0);
+		*tee_id = TEE_ALG_ECDSA_SHA256;
 		break;
 	}
 
@@ -1046,21 +1067,8 @@ size_t ecdsa_get_input_max_byte_size(TEE_OperationHandle op)
 
 	TEE_GetOperationInfo(op, &info);
 
-	switch (info.algorithm) {
-	case TEE_ALG_ECDSA_P192:
-		return 24;
-	case TEE_ALG_ECDSA_P224:
-		return 28;
-	case TEE_ALG_ECDSA_P256:
-		return 32;
-	case TEE_ALG_ECDSA_P384:
-		return 48;
-	case TEE_ALG_ECDSA_P521:
-		return 66;
-	default:
-		DMSG("Unexpected ECDSA algorithm %#"PRIx32, info.algorithm);
-		return 0;
-	}
+	/* The size of the curve: the algorithm names the digest only */
+	return (info.maxKeySize + 7) / 8;
 }
 
 enum pkcs11_rc pkcs2tee_param_ecdh(struct pkcs11_attribute_head *proc_params,
@@ -1149,26 +1157,8 @@ enum pkcs11_rc pkcs2tee_algo_ecdh(uint32_t *tee_id,
 		return montgomery_tee_type(obj, &tee_type, tee_id);
 	}
 
-	switch (get_object_key_bit_size(obj)) {
-	case 192:
-		*tee_id = TEE_ALG_ECDH_P192;
-		break;
-	case 224:
-		*tee_id = TEE_ALG_ECDH_P224;
-		break;
-	case 256:
-		*tee_id = TEE_ALG_ECDH_P256;
-		break;
-	case 384:
-		*tee_id = TEE_ALG_ECDH_P384;
-		break;
-	case 521:
-		*tee_id = TEE_ALG_ECDH_P521;
-		break;
-	default:
-		TEE_Panic(0);
-		break;
-	}
+	/* The key gives the curve (GP TEE Internal Core API v1.4 table B-2) */
+	*tee_id = TEE_ALG_ECDH_DERIVE_SHARED_SECRET;
 
 	return PKCS11_CKR_OK;
 }
