@@ -100,6 +100,23 @@ CFG_CRYPTO_SLHDSA ?= n
 # first, next to the signature (up to 49856 bytes): the core heap must hold
 # both. Longer messages are refused; use HashSLH-DSA for them.
 CFG_CRYPTO_SLHDSA_MAX_MSG_SIZE ?= 16384
+# A platform that sets a smaller core heap than SLH-DSA signing needs would
+# otherwise panic TAs on the largest parameter sets: refuse to build. The
+# need is the largest signature and the longest message, each one block,
+# and 32 KiB for the rest of the core, which also holds sessions, keys and
+# other operations: 96 KiB with the default message size still failed on
+# QEMU (armv7), its free space split into blocks too small for the
+# signature.
+ifeq ($(CFG_CRYPTO_SLHDSA),y)
+_slhdsa_heap_min := $(shell echo $$((49856 + \
+	$(CFG_CRYPTO_SLHDSA_MAX_MSG_SIZE) + 32768)))
+_slhdsa_heap := $(shell echo $$(($(CFG_CORE_HEAP_SIZE))))
+ifeq ($(shell test $(_slhdsa_heap) -ge $(_slhdsa_heap_min) && echo y),)
+$(error CFG_CRYPTO_SLHDSA=y needs CFG_CORE_HEAP_SIZE >= \
+	$(_slhdsa_heap_min) (signature, CFG_CRYPTO_SLHDSA_MAX_MSG_SIZE \
+	and margin), it is $(CFG_CORE_HEAP_SIZE))
+endif
+endif
 
 # Authenticated encryption
 CFG_CRYPTO_CCM ?= y

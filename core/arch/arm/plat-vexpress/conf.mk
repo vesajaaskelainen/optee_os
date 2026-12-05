@@ -108,6 +108,10 @@ CFG_WITH_SOFTWARE_PRNG ?= n
 endif
 
 ifeq ($(PLATFORM_FLAVOR),qemu_virt)
+# SLH-DSA signing needs a larger core heap, see mk/config.mk
+ifeq ($(CFG_CRYPTO_SLHDSA),y)
+CFG_CORE_HEAP_SIZE ?= 131072
+endif
 CFG_CORE_HEAP_SIZE ?= 98304
 CFG_MULTI_CORE_HALTING ?= y
 CFG_TEE_CORE_NB_CORE ?= 4

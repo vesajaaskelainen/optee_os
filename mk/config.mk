@@ -644,6 +644,12 @@ CFG_DRIVERS_DT_RECURSIVE_PROBE ?= n
 CFG_BOOT_SECONDARY_REQUEST ?= n
 
 # Default heap size for Core, 64 kB
+# SLH-DSA signing holds the signature (up to 49856 bytes) and a copy of
+# the message (CFG_CRYPTO_SLHDSA_MAX_MSG_SIZE) in the core heap at once,
+# see core/crypto.mk
+ifeq ($(CFG_CRYPTO_SLHDSA),y)
+CFG_CORE_HEAP_SIZE ?= 131072
+endif
 CFG_CORE_HEAP_SIZE ?= 65536
 
 # Default size of nexus heap. 16 kB. Used only if CFG_NS_VIRTUALIZATION
