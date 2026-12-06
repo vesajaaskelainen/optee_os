@@ -672,6 +672,23 @@ static TEE_Result ps_crypto_result(TEE_Result res)
 	return TEE_SUCCESS;
 }
 
+/*
+ * Checks the buffers of a step of a cipher or AE operation that writes
+ * out_len bytes to dst. GP v1.4: the input and output buffers are
+ * completely disjoint or start at the same position, but they cannot
+ * start at the same position when the operation has retained data to
+ * write. The output then runs behind the input by the retained data and
+ * would overwrite input not read yet: TEE_ERROR_DATA_TO_WRITE.
+ */
+static TEE_Result check_buffers(TEE_OperationHandle op, const void *src,
+				const void *dst, size_t out_len)
+{
+	if (src && src == dst && op->buffer_offs && out_len)
+		return TEE_ERROR_DATA_TO_WRITE;
+
+	return TEE_SUCCESS;
+}
+
 static TEE_Result reset_operation_state_res(TEE_OperationHandle op)
 {
 	op->operationState = TEE_OPERATION_STATE_INITIAL;
@@ -1448,6 +1465,10 @@ TEE_Result TEE_CipherUpdate(TEE_OperationHandle operation, const void *srcData,
 		goto out;
 	}
 
+	res = check_buffers(operation, srcData, destData, req_dlen);
+	if (res)
+		goto out;
+
 	dl = *destLen;
 	if (operation->block_size > 1) {
 		res = tee_buffer_update(operation, _utee_cipher_update, srcData,
@@ -1465,7 +1486,8 @@ TEE_Result TEE_CipherUpdate(TEE_OperationHandle operation, const void *srcData,
 
 out:
 	if (res != TEE_SUCCESS &&
-	    res != TEE_ERROR_SHORT_BUFFER)
+	    res != TEE_ERROR_SHORT_BUFFER &&
+	    res != TEE_ERROR_DATA_TO_WRITE)
 		TEE_Panic(res);
 
 	return res;
@@ -1736,6 +1758,13 @@ TEE_Result TEE_CipherDoFinal(TEE_OperationHandle operation,
 		goto out;
 	}
 
+	if (destLen) {
+		res = check_buffers(operation, srcData, destData,
+				    operation->buffer_offs + srcLen);
+		if (res)
+			goto out;
+	}
+
 	if (cipher_is_padded(operation->info.algorithm)) {
 		res = cipher_do_final_padded(operation, srcData, srcLen,
 					     destData, destLen);
@@ -1836,7 +1865,8 @@ finish:
 
 out:
 	if (res != TEE_SUCCESS &&
-	    res != TEE_ERROR_SHORT_BUFFER)
+	    res != TEE_ERROR_SHORT_BUFFER &&
+	    res != TEE_ERROR_DATA_TO_WRITE)
 		TEE_Panic(res);
 
 	return res;
@@ -2265,6 +2295,10 @@ static TEE_Result ae_update_helper(TEE_OperationHandle operation,
 		return TEE_ERROR_SHORT_BUFFER;
 	}
 
+	res = check_buffers(operation, src, dst, req_dlen);
+	if (res)
+		return res;
+
 	if (operation->block_size > 1) {
 		res = tee_buffer_update(operation, _utee_authenc_update_payload,
 					src, slen, dst, &dl);
@@ -2306,12 +2340,14 @@ TEE_Result TEE_AEUpdate(TEE_OperationHandle operation, const void *srcData,
 	}
 
 	res = ae_update_helper(operation, srcData, srcLen, destData, destLen);
-	if (res != TEE_ERROR_SHORT_BUFFER && srcLen)
+	if (res != TEE_ERROR_SHORT_BUFFER &&
+	    res != TEE_ERROR_DATA_TO_WRITE && srcLen)
 		operation->operationState = TEE_OPERATION_STATE_ACTIVE;
 
 out:
 	if (res != TEE_SUCCESS &&
-	    res != TEE_ERROR_SHORT_BUFFER)
+	    res != TEE_ERROR_SHORT_BUFFER &&
+	    res != TEE_ERROR_DATA_TO_WRITE)
 		TEE_Panic(res);
 
 	return res;
@@ -2351,7 +2387,8 @@ TEE_Result __GP11_TEE_AEUpdate(TEE_OperationHandle operation,
 
 out:
 	if (res != TEE_SUCCESS &&
-	    res != TEE_ERROR_SHORT_BUFFER)
+	    res != TEE_ERROR_SHORT_BUFFER &&
+	    res != TEE_ERROR_DATA_TO_WRITE)
 			TEE_Panic(res);
 
 	return res;
@@ -2477,6 +2514,12 @@ TEE_Result TEE_AEEncryptFinal(TEE_OperationHandle operation,
 	if (res == TEE_ERROR_SHORT_BUFFER)
 		goto out;
 
+	if (destLen) {
+		res = check_buffers(operation, srcData, destData, req_dlen);
+		if (res)
+			goto out;
+	}
+
 	tl = *tagLen;
 
 	if (!destLen) {
@@ -2527,7 +2570,8 @@ TEE_Result TEE_AEEncryptFinal(TEE_OperationHandle operation,
 
 out:
 	if (res != TEE_SUCCESS &&
-	    res != TEE_ERROR_SHORT_BUFFER)
+	    res != TEE_ERROR_SHORT_BUFFER &&
+	    res != TEE_ERROR_DATA_TO_WRITE)
 			TEE_Panic(res);
 
 	return res;
@@ -2657,6 +2701,9 @@ TEE_Result TEE_AEDecryptFinal(TEE_OperationHandle operation,
 			res = TEE_ERROR_SHORT_BUFFER;
 			goto out;
 		}
+		res = check_buffers(operation, srcData, destData, req_dlen);
+		if (res)
+			goto out;
 	}
 
 	if (!destLen) {
@@ -2710,7 +2757,8 @@ TEE_Result TEE_AEDecryptFinal(TEE_OperationHandle operation,
 out:
 	if (res != TEE_SUCCESS &&
 	    res != TEE_ERROR_SHORT_BUFFER &&
-	    res != TEE_ERROR_MAC_INVALID)
+	    res != TEE_ERROR_MAC_INVALID &&
+	    res != TEE_ERROR_DATA_TO_WRITE)
 			TEE_Panic(res);
 
 	return res;
