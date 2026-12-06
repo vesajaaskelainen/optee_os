@@ -679,7 +679,8 @@ void pkcs11_mechanism_supported_key_sizes(uint32_t proc_id,
 	case PKCS11_CKM_SHA224_RSA_PKCS:
 	case PKCS11_CKM_SHA224_RSA_PKCS_PSS:
 		*min_key_size = 256;	/* in bits */
-		*max_key_size = 4096;	/* in bits */
+		/* The largest RSA key of the TEE core */
+		*max_key_size = CFG_CORE_BIGNUM_MAX_BITS;
 		break;
 	/*
 	 * ChaCha20 and Poly1305 keys are 256 bits. PKCS#11 3.2 gives the
