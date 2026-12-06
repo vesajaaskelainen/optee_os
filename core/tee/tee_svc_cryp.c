@@ -6481,6 +6481,25 @@ TEE_Result syscall_cryp_random_number_generate(void *buf, size_t blen)
 	return res;
 }
 
+/*
+ * AES-CCM (RFC 3610): the nonce has 15 - L bytes, where the L bytes hold
+ * the payload length, 2 <= L <= 8. A nonce outside 7..13 bytes, or one
+ * that leaves too few bytes for the payload length, cannot be used as
+ * given: an implementation that shortened it would encrypt under another
+ * nonce.
+ */
+static bool ccm_nonce_fits(size_t nonce_len, size_t payload_len)
+{
+	size_t l = 15 - nonce_len;
+
+	if (nonce_len < 7 || nonce_len > 13)
+		return false;
+	if (l >= sizeof(uint64_t))
+		return true;
+
+	return !((uint64_t)payload_len >> (8 * l));
+}
+
 TEE_Result syscall_authenc_init(unsigned long state, const void *nonce,
 				size_t nonce_len, size_t tag_len,
 				size_t aad_len, size_t payload_len)
@@ -6495,6 +6514,10 @@ TEE_Result syscall_authenc_init(unsigned long state, const void *nonce,
 	res = tee_svc_cryp_get_state(sess, uref_to_vaddr(state), &cs);
 	if (res != TEE_SUCCESS)
 		return res;
+
+	if (cs->algo == TEE_ALG_AES_CCM &&
+	    !ccm_nonce_fits(nonce_len, payload_len))
+		return TEE_ERROR_BAD_PARAMETERS;
 
 	res = tee_obj_get(to_user_ta_ctx(sess->ctx), cs->key1, &o);
 	if (res != TEE_SUCCESS)
