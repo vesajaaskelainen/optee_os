@@ -39,6 +39,11 @@ struct __TEE_OperationHandle {
 	size_t block_size;	/* Block size of cipher */
 	size_t buffer_offs;	/* Offset in buffer */
 	uint32_t state;		/* Handle to state in TEE Core */
+	/* AE: the lengths given to TEE_AEInit() and the data given since */
+	size_t ae_aad_len;
+	size_t ae_aad_done;
+	size_t ae_payload_len;
+	size_t ae_payload_done;
 };
 
 /*
@@ -673,20 +678,112 @@ static TEE_Result ps_crypto_result(TEE_Result res)
 }
 
 /*
- * Checks the buffers of a step of a cipher or AE operation that writes
- * out_len bytes to dst. GP v1.4: the input and output buffers are
- * completely disjoint or start at the same position, but they cannot
- * start at the same position when the operation has retained data to
- * write. The output then runs behind the input by the retained data and
- * would overwrite input not read yet: TEE_ERROR_DATA_TO_WRITE.
+ * The end of a digest, cipher, MAC or AE function that returns a
+ * TEE_Result, for an error that is not one of its return codes. GP v1.4
+ * lists conditions with a TEE_PANIC_* code to return when Panics are
+ * masked: libutee has put the code of the condition in res, and
+ * TEE_ERROR_GENERIC, how the cryptographic back ends report a failure,
+ * is TEE_PANIC_CRYPTO_FAILURE. Any other error, and any error when Panics
+ * are not masked, is a Panic.
+ */
+static TEE_Result crypto_panic(TEE_Result res)
+{
+	if (__utee_panics_masked) {
+		if (res == TEE_ERROR_GENERIC)
+			return TEE_PANIC_CRYPTO_FAILURE;
+		if (res >= TEE_PANIC_ALREADY_OPEN &&
+		    res <= TEE_PANIC_NULL_SOURCE)
+			return res;
+	}
+
+	TEE_Panic(res);
+	/* Not reached */
+	return res;
+}
+
+/*
+ * The input tee_buffer_update() copies into the operation buffer before it
+ * writes any output: up to the end of the block it is filling.
+ */
+static size_t retained_room(TEE_OperationHandle op)
+{
+	size_t buffer_size = op->block_size;
+
+	if (op->buffer_two_blocks)
+		buffer_size *= 2;
+	if (op->buffer_offs < op->block_size)
+		return op->block_size - op->buffer_offs;
+	/*
+	 * Two blocks buffered and one held: the block written first, the
+	 * one held, covers the block of input read to fill the buffer, so
+	 * the input may be up to two blocks.
+	 */
+	if (op->buffer_two_blocks && op->buffer_offs == op->block_size)
+		return buffer_size;
+	return buffer_size - op->buffer_offs;
+}
+
+/*
+ * Checks the buffers of a step of a cipher or AE operation that reads
+ * src_len bytes from src and writes out_len bytes to dst, of dst_size
+ * bytes. GP v1.4: the input and output buffers are completely disjoint
+ * or start at the same position, but with retained data to write the
+ * operation returns TEE_ERROR_DATA_TO_WRITE when it cannot be performed
+ * in place "without corrupting the input": the output, which starts with
+ * the retained data, would overwrite input not read yet. Input that fits
+ * in the operation buffer is all read before the first output, so that
+ * case works in place as before v1.4.
+ *
+ * Buffers that partly overlap are TEE_PANIC_NOT_DISJOINT when Panics are
+ * masked; not masked, libutee goes on as it always has.
  */
 static TEE_Result check_buffers(TEE_OperationHandle op, const void *src,
-				const void *dst, size_t out_len)
+				size_t src_len, const void *dst,
+				size_t dst_size, size_t out_len)
 {
-	if (src && src == dst && op->buffer_offs && out_len)
+	vaddr_t s = (vaddr_t)src;
+	vaddr_t d = (vaddr_t)dst;
+
+	if (src && src == dst && op->buffer_offs && out_len &&
+	    src_len > retained_room(op))
 		return TEE_ERROR_DATA_TO_WRITE;
 
+	if (__utee_panics_masked && src_len && dst_size && s != d &&
+	    (s < d ? d - s < src_len : s - d < dst_size))
+		return TEE_PANIC_NOT_DISJOINT;
+
 	return TEE_SUCCESS;
+}
+
+/*
+ * AES-CCM takes the AAD and payload lengths in TEE_AEInit(). With Panics
+ * masked, a final step that would end with less of either is
+ * TEE_PANIC_BAD_AAD_LENGTH, with more payload TEE_PANIC_BAD_INPUT_LENGTH
+ * (GP v1.4), before the operation changes; not masked, the core refuses
+ * it as it always has.
+ */
+static TEE_Result ae_final_check_lengths(TEE_OperationHandle op,
+					 size_t src_len)
+{
+	size_t total = 0;
+
+	if (!__utee_panics_masked || op->info.algorithm != TEE_ALG_AES_CCM)
+		return TEE_SUCCESS;
+
+	if (ADD_OVERFLOW(op->ae_payload_done, src_len, &total) ||
+	    total > op->ae_payload_len)
+		return TEE_PANIC_BAD_INPUT_LENGTH;
+	if (total < op->ae_payload_len || op->ae_aad_done < op->ae_aad_len)
+		return TEE_PANIC_BAD_AAD_LENGTH;
+
+	return TEE_SUCCESS;
+}
+
+/* Adds len to the count of AAD or payload, saturated */
+static void ae_count(size_t *done, size_t len)
+{
+	if (ADD_OVERFLOW(*done, len, done))
+		*done = SIZE_MAX;
 }
 
 static TEE_Result reset_operation_state_res(TEE_OperationHandle op)
@@ -1010,6 +1107,10 @@ static TEE_Result copy_operation(TEE_OperationHandle dst_op,
 	dst_op->info.keySize = src_op->info.keySize;
 	dst_op->info.digestLength = src_op->info.digestLength;
 	dst_op->operationState = src_op->operationState;
+	dst_op->ae_aad_len = src_op->ae_aad_len;
+	dst_op->ae_aad_done = src_op->ae_aad_done;
+	dst_op->ae_payload_len = src_op->ae_payload_len;
+	dst_op->ae_payload_done = src_op->ae_payload_done;
 
 	if (dst_op->buffer_two_blocks != src_op->buffer_two_blocks ||
 	    dst_op->block_size != src_op->block_size)
@@ -1164,7 +1265,7 @@ TEE_Result TEE_DigestDoFinal(TEE_OperationHandle operation, const void *chunk,
 out:
 	if (res != TEE_SUCCESS &&
 	    res != TEE_ERROR_SHORT_BUFFER)
-		TEE_Panic(res);
+		return crypto_panic(res);
 
 	return res;
 }
@@ -1202,7 +1303,7 @@ TEE_Result TEE_DigestExtract(TEE_OperationHandle operation, void *hash,
 		hl = *hashLen;
 		res = _utee_hash_final(operation->state, NULL, 0, hash, &hl);
 		if (res)
-			TEE_Panic(0);
+			return crypto_panic(res);
 		*hashLen = hl;
 
 		return TEE_SUCCESS;
@@ -1213,7 +1314,7 @@ TEE_Result TEE_DigestExtract(TEE_OperationHandle operation, void *hash,
 		res = _utee_hash_final(operation->state, NULL, 0,
 				       operation->buffer, &hl);
 		if (res)
-			TEE_Panic(0);
+			return crypto_panic(res);
 		if (hl != operation->block_size)
 			TEE_Panic(0);
 		assert(!operation->buffer_offs);
@@ -1360,7 +1461,7 @@ static TEE_Result tee_buffer_update(
 		tmp_dlen = dlen;
 		res = update_func(op->state, op->buffer, l, dst, &tmp_dlen);
 		if (res != TEE_SUCCESS)
-			TEE_Panic(res);
+			return res;
 		dst += tmp_dlen;
 		dlen -= tmp_dlen;
 		acc_dlen += tmp_dlen;
@@ -1386,7 +1487,7 @@ static TEE_Result tee_buffer_update(
 		tmp_dlen = dlen;
 		res = update_func(op->state, src, l, dst, &tmp_dlen);
 		if (res != TEE_SUCCESS)
-			TEE_Panic(res);
+			return res;
 		src += l;
 		slen -= l;
 		dst += tmp_dlen;
@@ -1465,7 +1566,8 @@ TEE_Result TEE_CipherUpdate(TEE_OperationHandle operation, const void *srcData,
 		goto out;
 	}
 
-	res = check_buffers(operation, srcData, destData, req_dlen);
+	res = check_buffers(operation, srcData, srcLen, destData, *destLen,
+			    req_dlen);
 	if (res)
 		goto out;
 
@@ -1488,7 +1590,7 @@ out:
 	if (res != TEE_SUCCESS &&
 	    res != TEE_ERROR_SHORT_BUFFER &&
 	    res != TEE_ERROR_DATA_TO_WRITE)
-		TEE_Panic(res);
+		return crypto_panic(res);
 
 	return res;
 }
@@ -1759,8 +1861,8 @@ TEE_Result TEE_CipherDoFinal(TEE_OperationHandle operation,
 	}
 
 	if (destLen) {
-		res = check_buffers(operation, srcData, destData,
-				    operation->buffer_offs + srcLen);
+		res = check_buffers(operation, srcData, srcLen, destData,
+				    *destLen, operation->buffer_offs + srcLen);
 		if (res)
 			goto out;
 	}
@@ -1792,7 +1894,7 @@ TEE_Result TEE_CipherDoFinal(TEE_OperationHandle operation,
 	    operation->info.algorithm == TEE_ALG_SM4_CBC_NOPAD) {
 		if (((operation->buffer_offs + srcLen) % operation->block_size)
 		    != 0) {
-			res = TEE_ERROR_BAD_PARAMETERS;
+			res = TEE_PANIC_BAD_INPUT_LENGTH;
 			goto out;
 		}
 	}
@@ -1867,7 +1969,7 @@ out:
 	if (res != TEE_SUCCESS &&
 	    res != TEE_ERROR_SHORT_BUFFER &&
 	    res != TEE_ERROR_DATA_TO_WRITE)
-		TEE_Panic(res);
+		return crypto_panic(res);
 
 	return res;
 }
@@ -2022,7 +2124,7 @@ TEE_Result TEE_MACComputeFinal(TEE_OperationHandle operation,
 out:
 	if (res != TEE_SUCCESS &&
 	    res != TEE_ERROR_SHORT_BUFFER)
-		TEE_Panic(res);
+		return crypto_panic(res);
 
 	return res;
 }
@@ -2084,7 +2186,7 @@ TEE_Result TEE_MACCompareFinal(TEE_OperationHandle operation,
 out:
 	if (res != TEE_SUCCESS &&
 	    res != TEE_ERROR_MAC_INVALID)
-		TEE_Panic(res);
+		return crypto_panic(res);
 
 	return res;
 }
@@ -2179,6 +2281,10 @@ TEE_Result TEE_AEInit(TEE_OperationHandle operation, const void *nonce,
 
 	operation->info.digestLength = tagLen / 8;
 	operation->buffer_offs = 0;
+	operation->ae_aad_len = AADLen;
+	operation->ae_aad_done = 0;
+	operation->ae_payload_len = payloadLen;
+	operation->ae_payload_done = 0;
 	operation->info.handleState |= TEE_HANDLE_FLAG_INITIALIZED;
 
 out:
@@ -2215,6 +2321,8 @@ static TEE_Result ae_update_aad(TEE_OperationHandle operation,
 		TEE_Panic(0);
 
 	res = _utee_authenc_update_aad(operation->state, AADdata, AADdataLen);
+	if (!res)
+		ae_count(&operation->ae_aad_done, AADdataLen);
 	/*
 	 * CCM takes the AAD length in TEE_AEInit(). Once libutee has checked
 	 * the operation state, TEE_ERROR_BAD_STATE means more AAD than that.
@@ -2257,6 +2365,8 @@ void __GP11_TEE_AEUpdateAAD(TEE_OperationHandle operation, const void *AADdata,
 		TEE_Panic(0);
 
 	res = _utee_authenc_update_aad(operation->state, AADdata, AADdataLen);
+	if (!res)
+		ae_count(&operation->ae_aad_done, AADdataLen);
 
 	operation->operationState = TEE_OPERATION_STATE_ACTIVE;
 
@@ -2295,7 +2405,7 @@ static TEE_Result ae_update_helper(TEE_OperationHandle operation,
 		return TEE_ERROR_SHORT_BUFFER;
 	}
 
-	res = check_buffers(operation, src, dst, req_dlen);
+	res = check_buffers(operation, src, slen, dst, dl, req_dlen);
 	if (res)
 		return res;
 
@@ -2312,8 +2422,10 @@ static TEE_Result ae_update_helper(TEE_OperationHandle operation,
 		}
 	}
 
-	if (!res)
+	if (!res) {
 		*dlen = dl;
+		ae_count(&operation->ae_payload_done, slen);
+	}
 
 	return res;
 }
@@ -2340,15 +2452,14 @@ TEE_Result TEE_AEUpdate(TEE_OperationHandle operation, const void *srcData,
 	}
 
 	res = ae_update_helper(operation, srcData, srcLen, destData, destLen);
-	if (res != TEE_ERROR_SHORT_BUFFER &&
-	    res != TEE_ERROR_DATA_TO_WRITE && srcLen)
+	if (!res && srcLen)
 		operation->operationState = TEE_OPERATION_STATE_ACTIVE;
 
 out:
 	if (res != TEE_SUCCESS &&
 	    res != TEE_ERROR_SHORT_BUFFER &&
 	    res != TEE_ERROR_DATA_TO_WRITE)
-		TEE_Panic(res);
+		return crypto_panic(res);
 
 	return res;
 }
@@ -2515,10 +2626,15 @@ TEE_Result TEE_AEEncryptFinal(TEE_OperationHandle operation,
 		goto out;
 
 	if (destLen) {
-		res = check_buffers(operation, srcData, destData, req_dlen);
+		res = check_buffers(operation, srcData, srcLen, destData, dlen,
+				    req_dlen);
 		if (res)
 			goto out;
 	}
+
+	res = ae_final_check_lengths(operation, srcLen);
+	if (res)
+		goto out;
 
 	tl = *tagLen;
 
@@ -2572,7 +2688,7 @@ out:
 	if (res != TEE_SUCCESS &&
 	    res != TEE_ERROR_SHORT_BUFFER &&
 	    res != TEE_ERROR_DATA_TO_WRITE)
-			TEE_Panic(res);
+		return crypto_panic(res);
 
 	return res;
 }
@@ -2701,10 +2817,15 @@ TEE_Result TEE_AEDecryptFinal(TEE_OperationHandle operation,
 			res = TEE_ERROR_SHORT_BUFFER;
 			goto out;
 		}
-		res = check_buffers(operation, srcData, destData, req_dlen);
+		res = check_buffers(operation, srcData, srcLen, destData, dlen,
+				    req_dlen);
 		if (res)
 			goto out;
 	}
+
+	res = ae_final_check_lengths(operation, srcLen);
+	if (res)
+		goto out;
 
 	if (!destLen) {
 		/*
@@ -2759,7 +2880,7 @@ out:
 	    res != TEE_ERROR_SHORT_BUFFER &&
 	    res != TEE_ERROR_MAC_INVALID &&
 	    res != TEE_ERROR_DATA_TO_WRITE)
-			TEE_Panic(res);
+		return crypto_panic(res);
 
 	return res;
 }
