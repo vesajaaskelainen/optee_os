@@ -1847,6 +1847,22 @@ TEE_Result __GP11_TEE_MACCompareFinal(TEE_OperationHandle operation,
 
 /* Cryptographic Operations API - Authenticated Encryption Functions */
 
+/*
+ * AES-CCM (RFC 3610): the nonce has 15 - L bytes, where the L bytes hold
+ * the payload length, 2 <= L <= 8. The core refuses other nonces too.
+ */
+static bool ccm_nonce_fits(size_t nonce_len, size_t payload_len)
+{
+	size_t l = 15 - nonce_len;
+
+	if (nonce_len < 7 || nonce_len > 13)
+		return false;
+	if (l >= sizeof(uint64_t))
+		return true;
+
+	return !((uint64_t)payload_len >> (8 * l));
+}
+
 TEE_Result TEE_AEInit(TEE_OperationHandle operation, const void *nonce,
 		      size_t nonceLen, uint32_t tagLen, size_t AADLen,
 		      size_t payloadLen)
@@ -1883,6 +1899,16 @@ TEE_Result TEE_AEInit(TEE_OperationHandle operation, const void *nonce,
 			goto out;
 		}
 	}
+
+	/*
+	 * GP v1.4: a nonce length not compatible with the one the algorithm
+	 * requires is TEE_PANIC_BAD_IV when panics are masked
+	 */
+	if ((operation->info.algorithm == TEE_ALG_AES_CCM &&
+	     !ccm_nonce_fits(nonceLen, payloadLen)) ||
+	    (operation->info.algorithm == TEE_ALG_AES_GCM && !nonceLen))
+		return __utee_maskable_panic(TEE_ERROR_BAD_PARAMETERS,
+					     TEE_PANIC_BAD_IV);
 
 	res = _utee_authenc_init(operation->state, nonce, nonceLen, tagLen / 8,
 				 AADLen, payloadLen);
