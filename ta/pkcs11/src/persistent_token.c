@@ -11,6 +11,7 @@
 #include <util.h>
 
 #include "attributes.h"
+#include "object_cache.h"
 #include "object_index.h"
 #include "pkcs11_token.h"
 #include "pkcs11_helpers.h"
@@ -469,6 +470,26 @@ out:
 	return tee2pkcs_error(res);
 }
 
+/* Move the attributes of @obj from the cache to the heap, if there */
+static enum pkcs11_rc attributes_to_heap(struct pkcs11_object *obj)
+{
+	size_t size = sizeof(*obj->attributes) + obj->attributes->attrs_size;
+	struct obj_attrs *attrs = NULL;
+
+	if (!object_cache_holds(obj->attributes))
+		return PKCS11_CKR_OK;
+
+	attrs = TEE_Malloc(size, TEE_USER_MEM_HINT_NO_FILL_ZERO);
+	if (!attrs)
+		return PKCS11_CKR_DEVICE_MEMORY;
+
+	TEE_MemMove(attrs, obj->attributes, size);
+	object_attrs_free(obj->attributes);
+	obj->attributes = attrs;
+
+	return PKCS11_CKR_OK;
+}
+
 enum pkcs11_rc load_persistent_object_attributes(struct pkcs11_object *obj)
 {
 	enum pkcs11_rc rc = PKCS11_CKR_GENERAL_ERROR;
@@ -499,7 +520,17 @@ enum pkcs11_rc load_persistent_object_attributes(struct pkcs11_object *obj)
 		goto out;
 	}
 
-	attr = TEE_Malloc(info.dataSize, TEE_MALLOC_FILL_ZERO);
+	/* The attributes are a header and the attrs_size bytes after it */
+	if (info.dataSize < sizeof(*attr)) {
+		EMSG("Object of %zu bytes", info.dataSize);
+		rc = PKCS11_CKR_GENERAL_ERROR;
+		goto out;
+	}
+
+	/* A load too large for the cache is served from the heap */
+	attr = object_cache_alloc(info.dataSize);
+	if (!attr)
+		attr = TEE_Malloc(info.dataSize, TEE_MALLOC_FILL_ZERO);
 	if (!attr) {
 		rc = PKCS11_CKR_DEVICE_MEMORY;
 		goto out;
@@ -518,20 +549,51 @@ enum pkcs11_rc load_persistent_object_attributes(struct pkcs11_object *obj)
 		     read_bytes, res);
 		goto out;
 	}
-	if (read_bytes != info.dataSize) {
+	if (read_bytes != info.dataSize ||
+	    attr->attrs_size > info.dataSize - sizeof(*attr)) {
 		EMSG("Read %zu bytes, expected %zu",
 		     read_bytes, info.dataSize);
 		rc = PKCS11_CKR_GENERAL_ERROR;
 		goto out;
 	}
 
+	/*
+	 * An update that made the attributes smaller writes them, then
+	 * truncates the object: interrupted in between, the object keeps a
+	 * stale tail after them. Keep the attributes alone, in a block of
+	 * their size, as the cache frees them by the size they give.
+	 */
+	if (attr->attrs_size < info.dataSize - sizeof(*attr)) {
+		size_t size = sizeof(*attr) + attr->attrs_size;
+		struct obj_attrs *exact = object_cache_alloc(size);
+
+		if (!exact)
+			exact = TEE_Malloc(size,
+					   TEE_USER_MEM_HINT_NO_FILL_ZERO);
+		if (!exact) {
+			rc = PKCS11_CKR_DEVICE_MEMORY;
+			goto out;
+		}
+		TEE_MemMove(exact, attr, size);
+		attr->attrs_size = info.dataSize - sizeof(*attr);
+		object_attrs_free(attr);
+		attr = exact;
+	}
+
 	obj->attributes = attr;
 	attr = NULL;
+	object_cache_touch(obj);
 
 	rc = PKCS11_CKR_OK;
 
 out:
-	TEE_Free(attr);
+	/*
+	 * A failed read leaves the header as it read it, if at all: free
+	 * the attributes by the size they were allocated for
+	 */
+	if (attr)
+		attr->attrs_size = info.dataSize - sizeof(*attr);
+	object_attrs_free(attr);
 	/* Close object only if it was open from this function */
 	if (obj->attribs_hdl == TEE_HANDLE_NULL)
 		TEE_CloseObject(hdl);
@@ -539,9 +601,18 @@ out:
 	/* Objects stored before CKA_UNIQUE_ID was supported get one now */
 	if (!rc && get_attribute_ptr(obj->attributes, PKCS11_CKA_UNIQUE_ID,
 				     NULL, NULL) == PKCS11_RV_NOT_FOUND) {
-		rc = set_unique_id(&obj->attributes);
+		/* set_unique_id() reallocates: attributes in the heap */
+		rc = attributes_to_heap(obj);
+		if (!rc)
+			rc = set_unique_id(&obj->attributes);
 		if (!rc)
 			rc = update_persistent_object_attributes(obj);
+		/*
+		 * An ID not stored would change at the next load: drop it
+		 * with the attributes, to try again then
+		 */
+		if (rc)
+			release_persistent_object_attributes(obj);
 	}
 
 	/* The attributes are as when the index was built, if it was */
@@ -553,7 +624,7 @@ out:
 
 void release_persistent_object_attributes(struct pkcs11_object *obj)
 {
-	TEE_Free(obj->attributes);
+	object_attrs_free(obj->attributes);
 	obj->attributes = NULL;
 }
 

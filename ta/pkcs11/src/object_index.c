@@ -121,6 +121,16 @@ void object_index_free(struct pkcs11_object *obj)
 	obj->index = NULL;
 }
 
+bool object_index_is_private(const struct pkcs11_object *obj,
+			     bool *is_private)
+{
+	if (!obj->index)
+		return false;
+
+	*is_private = obj->index->is_private;
+	return true;
+}
+
 void object_index_update(struct pkcs11_object *obj)
 {
 	struct obj_attrs *attrs = obj->attributes;

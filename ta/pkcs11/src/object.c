@@ -13,6 +13,7 @@
 #include "attributes.h"
 #include "handle.h"
 #include "object.h"
+#include "object_cache.h"
 #include "object_index.h"
 #include "pkcs11_attributes.h"
 #include "pkcs11_helpers.h"
@@ -74,6 +75,7 @@ enum pkcs11_rc object_from_handle(struct pkcs11_session *session,
 			return rc;
 	}
 
+	object_cache_touch(object);
 	*obj = object;
 
 	return PKCS11_CKR_OK;
@@ -117,7 +119,7 @@ static void cleanup_volatile_obj_ref(struct pkcs11_object *obj)
 		TEE_CloseObject(obj->attribs_hdl);
 
 	object_index_free(obj);
-	TEE_Free(obj->attributes);
+	object_attrs_free(obj->attributes);
 	TEE_Free(obj);
 }
 
@@ -459,6 +461,7 @@ enum pkcs11_rc create_object(void *sess, struct obj_attrs **attrs,
 		LIST_REMOVE(obj, link);
 		LIST_INSERT_HEAD(&session->token->object_list, obj, link);
 		object_index_update(obj);
+		object_cache_touch(obj);
 	} else {
 		/* Move object from temporary list to target session list */
 		LIST_REMOVE(obj, link);
@@ -882,6 +885,17 @@ enum pkcs11_rc entry_find_objects_init(struct pkcs11_client *client,
 			if (!found)
 				continue;
 		}
+
+		/*
+		 * A found object is likely used next, but one the search
+		 * loaded is only matched and returned as a handle: let the
+		 * next loads evict it, or a search over more objects than
+		 * fit in memory fails.
+		 */
+		if (new_load)
+			object_cache_release(obj);
+		else
+			object_cache_touch(obj);
 
 		/* Resolve object handle for object */
 		handle = pkcs11_object2handle(obj, session);
@@ -1404,7 +1418,7 @@ enum pkcs11_rc entry_set_attribute_value(struct pkcs11_client *client,
 		}
 	}
 
-	TEE_Free(head_old);
+	object_attrs_free(head_old);
 
 	DMSG("PKCS11 session %"PRIu32": set attributes %#"PRIx32,
 	     session->handle, object_handle);

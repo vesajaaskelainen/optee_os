@@ -21,6 +21,15 @@ CFG_PKCS11_TA_ML_KEM ?= $(CFG_CRYPTO_MLKEM)
 # supported algorithms. It can be lowered for small platforms.
 CFG_PKCS11_TA_HEAP_SIZE ?= (128 * 1024)
 
+# Size in bytes of the cache of the attributes of token objects, apart from
+# the heap (see ta/pkcs11/src/object_cache.h). The attributes of token
+# objects are loaded from secure storage into it and dropped, least
+# recently used first, when it is full: the heap then holds, per stored
+# object, only its bookkeeping and search index, whatever the size of the
+# objects. 0 disables the cache: the attributes of token objects stay in
+# the heap while loaded, as before.
+CFG_PKCS11_TA_OBJ_CACHE_SIZE ?= (64 * 1024)
+
 # Defines the number of PKCS11 token implemented by the PKCS11 TA
 CFG_PKCS11_TA_TOKEN_COUNT ?= 3
 

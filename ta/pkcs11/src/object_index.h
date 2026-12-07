@@ -37,6 +37,14 @@ void object_index_update(struct pkcs11_object *obj);
 void object_index_free(struct pkcs11_object *obj);
 
 /*
+ * object_index_is_private() - Whether @obj is private, from its index
+ *
+ * Return false if @obj has no index, otherwise true with @is_private set.
+ */
+bool object_index_is_private(const struct pkcs11_object *obj,
+			     bool *is_private);
+
+/*
  * object_index_query_alloc() - Prepare a search template for the index
  *
  * Hashes the values of @template once for all objects of the search. The
