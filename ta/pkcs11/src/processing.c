@@ -644,8 +644,9 @@ enum pkcs11_rc entry_generate_key_pair(struct pkcs11_client *client,
 	privkey_handle = 0;
 out:
 	if (pubkey_handle) {
-		object = pkcs11_handle2object(pubkey_handle, session);
-		if (!object)
+		if (object_from_handle(session, pubkey_handle,
+				       PKCS11_CKR_OBJECT_HANDLE_INVALID,
+				       &object))
 			TEE_Panic(0);
 		destroy_object(session, object, false);
 	}
@@ -711,11 +712,10 @@ enum pkcs11_rc entry_processing_init(struct pkcs11_client *client,
 		goto out_free;
 
 	if (function != PKCS11_FUNCTION_DIGEST) {
-		obj = pkcs11_handle2object(key_handle, session);
-		if (!obj) {
-			rc = PKCS11_CKR_KEY_HANDLE_INVALID;
+		rc = object_from_handle(session, key_handle,
+					PKCS11_CKR_KEY_HANDLE_INVALID, &obj);
+		if (rc)
 			goto out_free;
-		}
 	}
 
 	rc = set_processing_state(session, function, obj, NULL);
@@ -825,11 +825,10 @@ static enum pkcs11_rc processing_step(struct pkcs11_client *client,
 	if (step == PKCS11_FUNC_STEP_UPDATE_KEY) {
 		assert(function == PKCS11_FUNCTION_DIGEST);
 
-		obj = pkcs11_handle2object(key_handle, session);
-		if (!obj) {
-			rc = PKCS11_CKR_KEY_HANDLE_INVALID;
+		rc = object_from_handle(session, key_handle,
+					PKCS11_CKR_KEY_HANDLE_INVALID, &obj);
+		if (rc)
 			goto out;
-		}
 
 		rc = check_access_attrs_against_token(session,
 						      obj->attributes);
@@ -998,11 +997,10 @@ enum pkcs11_rc entry_kem_key(struct pkcs11_client *client,
 	if (rc)
 		goto out_free;
 
-	key = pkcs11_handle2object(key_handle, session);
-	if (!key) {
-		rc = PKCS11_CKR_KEY_HANDLE_INVALID;
+	rc = object_from_handle(session, key_handle,
+				PKCS11_CKR_KEY_HANDLE_INVALID, &key);
+	if (rc)
 		goto out_free;
-	}
 
 	rc = check_mechanism_against_processing(session, proc_params->id,
 						function,
@@ -1224,11 +1222,10 @@ enum pkcs11_rc entry_processing_key(struct pkcs11_client *client,
 		goto out_free;
 
 	/* Check parent handle */
-	parent = pkcs11_handle2object(parent_handle, session);
-	if (!parent) {
-		rc = PKCS11_CKR_KEY_HANDLE_INVALID;
+	rc = object_from_handle(session, parent_handle,
+				PKCS11_CKR_KEY_HANDLE_INVALID, &parent);
+	if (rc)
 		goto out_free;
-	}
 
 	/* Check if mechanism can be used for derivation function */
 	rc = check_mechanism_against_processing(session, proc_params->id,
@@ -1626,17 +1623,16 @@ enum pkcs11_rc entry_wrap_key(struct pkcs11_client *client,
 	if (rc)
 		goto out_free;
 
-	wrapping_key = pkcs11_handle2object(wrapping_key_handle, session);
-	if (!wrapping_key) {
-		rc = PKCS11_CKR_WRAPPING_KEY_HANDLE_INVALID;
+	rc = object_from_handle(session, wrapping_key_handle,
+				PKCS11_CKR_WRAPPING_KEY_HANDLE_INVALID,
+				&wrapping_key);
+	if (rc)
 		goto out_free;
-	}
 
-	key = pkcs11_handle2object(key_handle, session);
-	if (!key) {
-		rc = PKCS11_CKR_KEY_HANDLE_INVALID;
+	rc = object_from_handle(session, key_handle,
+				PKCS11_CKR_KEY_HANDLE_INVALID, &key);
+	if (rc)
 		goto out_free;
-	}
 
 	/*
 	 * The wrapping key and key to be wrapped shouldn't be same.

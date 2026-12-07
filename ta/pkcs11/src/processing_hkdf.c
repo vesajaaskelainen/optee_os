@@ -408,11 +408,11 @@ enum pkcs11_rc derive_key_by_hkdf(struct pkcs11_session *session,
 		case PKCS11_CKF_HKDF_SALT_DATA:
 			break;
 		case PKCS11_CKF_HKDF_SALT_KEY:
-			salt_obj = pkcs11_handle2object(salt_handle, session);
-			if (!salt_obj) {
-				rc = PKCS11_CKR_KEY_HANDLE_INVALID;
+			rc = object_from_handle(session, salt_handle,
+						PKCS11_CKR_KEY_HANDLE_INVALID,
+						&salt_obj);
+			if (rc)
 				goto out;
-			}
 			attrs = salt_obj->attributes;
 			rc = check_access_attrs_against_token(session, attrs);
 			if (rc)
