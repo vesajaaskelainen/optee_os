@@ -1101,8 +1101,11 @@ struct pkcs11_mechanism_info {
 #define PKCS11_CKFM_EC_F_2M			(1U << 21)
 #define PKCS11_CKFM_EC_ECPARAMETERS		(1U << 22)
 #define PKCS11_CKFM_EC_NAMEDCURVE		(1U << 23)
+/* PKCS#11 v3.0 replaces CKF_EC_NAMEDCURVE by CKF_EC_OID, same value */
+#define PKCS11_CKFM_EC_OID			(1U << 23)
 #define PKCS11_CKFM_EC_UNCOMPRESS		(1U << 24)
 #define PKCS11_CKFM_EC_COMPRESS			(1U << 25)
+#define PKCS11_CKFM_EC_CURVENAME		(1U << 26)
 #define PKCS11_CKFM_ENCAPSULATE			(1U << 28)
 #define PKCS11_CKFM_DECAPSULATE			(1U << 29)
 
