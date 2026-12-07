@@ -108,6 +108,74 @@ static TEE_Result read_dent(struct tee_fs_dirfile_dirh *dirh, int idx,
 	return res;
 }
 
+/*
+ * Reading the directory one entry at a time costs a block read for each
+ * entry: on the REE FS, a request to tee-supplicant and the decryption and
+ * authentication of the whole block, which holds some 30 entries. The scans
+ * below read DENT_BATCH entries at a time instead, about a block's worth,
+ * and fall back to single entries if the buffer cannot be allocated.
+ */
+#define DENT_BATCH	32
+
+struct dent_reader {
+	struct tee_fs_dirfile_dirh *dirh;
+	struct dirfile_entry *buf;
+	struct dirfile_entry one;
+	size_t cap;
+	size_t first;
+	size_t count;
+};
+
+static void reader_init(struct dent_reader *r,
+			struct tee_fs_dirfile_dirh *dirh)
+{
+	r->dirh = dirh;
+	r->buf = malloc(DENT_BATCH * sizeof(*r->buf));
+	r->cap = DENT_BATCH;
+	if (!r->buf) {
+		r->buf = &r->one;
+		r->cap = 1;
+	}
+	r->first = 0;
+	r->count = 0;
+}
+
+static void reader_release(struct dent_reader *r)
+{
+	if (r->buf != &r->one)
+		free(r->buf);
+}
+
+/* Forget the buffered entries, after a write to the directory */
+static void reader_invalidate(struct dent_reader *r)
+{
+	r->count = 0;
+}
+
+static TEE_Result reader_get(struct dent_reader *r, size_t idx,
+			     struct dirfile_entry *dent)
+{
+	TEE_Result res = TEE_SUCCESS;
+	size_t l = 0;
+
+	if (idx < r->first || idx >= r->first + r->count) {
+		l = r->cap * sizeof(*r->buf);
+		res = r->dirh->fops->read(r->dirh->fh, sizeof(*r->buf) * idx,
+					  r->buf, &l);
+		if (res)
+			return res;
+		r->first = idx;
+		/* A partial entry at the end is no entry, as in read_dent() */
+		r->count = l / sizeof(*r->buf);
+		if (!r->count)
+			return TEE_ERROR_ITEM_NOT_FOUND;
+	}
+
+	memcpy(dent, r->buf + (idx - r->first), sizeof(*dent));
+
+	return TEE_SUCCESS;
+}
+
 static TEE_Result write_dent(struct tee_fs_dirfile_dirh *dirh, size_t n,
 			     struct dirfile_entry *dent)
 {
@@ -127,7 +195,8 @@ TEE_Result tee_fs_dirfile_open(bool create, uint8_t *hash, uint32_t min_counter,
 {
 	TEE_Result res;
 	struct tee_fs_dirfile_dirh *dirh = calloc(1, sizeof(*dirh));
-	size_t n;
+	struct dent_reader r = { };
+	size_t n = 0;
 
 	if (!dirh)
 		return TEE_ERROR_OUT_OF_MEMORY;
@@ -137,10 +206,11 @@ TEE_Result tee_fs_dirfile_open(bool create, uint8_t *hash, uint32_t min_counter,
 	if (res)
 		goto out;
 
+	reader_init(&r, dirh);
 	for (n = 0;; n++) {
 		struct dirfile_entry dent = { };
 
-		res = read_dent(dirh, n, &dent);
+		res = reader_get(&r, n, &dent);
 		if (res) {
 			if (res == TEE_ERROR_ITEM_NOT_FOUND)
 				res = TEE_SUCCESS;
@@ -157,6 +227,7 @@ TEE_Result tee_fs_dirfile_open(bool create, uint8_t *hash, uint32_t min_counter,
 			res = write_dent(dirh, n, &dent);
 			if (res)
 				goto out;
+			reader_invalidate(&r);
 			continue;
 		}
 
@@ -165,6 +236,7 @@ TEE_Result tee_fs_dirfile_open(bool create, uint8_t *hash, uint32_t min_counter,
 			goto out;
 	}
 out:
+	reader_release(&r);
 	if (!res) {
 		dirh->ndents = n;
 		*dirh_ret = dirh;
@@ -214,12 +286,16 @@ TEE_Result tee_fs_dirfile_find(struct tee_fs_dirfile_dirh *dirh,
 {
 	TEE_Result res = TEE_SUCCESS;
 	struct dirfile_entry dent = { };
+	struct dent_reader r = { };
 	int n = 0;
 
+	reader_init(&r, dirh);
 	for (n = 0;; n++) {
-		res = read_dent(dirh, n, &dent);
-		if (res)
+		res = reader_get(&r, n, &dent);
+		if (res) {
+			reader_release(&r);
 			return res;
+		}
 
 		if (is_free(&dent))
 			continue;
@@ -232,6 +308,7 @@ TEE_Result tee_fs_dirfile_find(struct tee_fs_dirfile_dirh *dirh,
 		    !memcmp(&dent.oid, oid, oidlen))
 			break;
 	}
+	reader_release(&r);
 
 	if (dfh) {
 		dfh->idx = n;
@@ -246,17 +323,22 @@ static TEE_Result find_empty_idx(struct tee_fs_dirfile_dirh *dh, int *idx)
 {
 	struct dirfile_entry dent = { };
 	TEE_Result res = TEE_SUCCESS;
+	struct dent_reader r = { };
 	int n = 0;
 
+	reader_init(&r, dh);
 	for (n = 0;; n++) {
-		res = read_dent(dh, n, &dent);
+		res = reader_get(&r, n, &dent);
 		if (res == TEE_ERROR_ITEM_NOT_FOUND)
 			break;
-		if (res)
+		if (res) {
+			reader_release(&r);
 			return res;
+		}
 		if (is_free(&dent))
 			break;
 	}
+	reader_release(&r);
 
 	*idx = n;
 	return TEE_SUCCESS;
@@ -370,18 +452,23 @@ TEE_Result tee_fs_dirfile_get_next(struct tee_fs_dirfile_dirh *dirh,
 	TEE_Result res;
 	int i = *idx + 1;
 	struct dirfile_entry dent = { };
+	struct dent_reader r = { };
 
 	if (i < 0)
 		i = 0;
 
+	reader_init(&r, dirh);
 	for (;; i++) {
-		res = read_dent(dirh, i, &dent);
-		if (res)
+		res = reader_get(&r, i, &dent);
+		if (res) {
+			reader_release(&r);
 			return res;
+		}
 		if (!memcmp(&dent.uuid, uuid, sizeof(dent.uuid)) &&
 		    !is_free(&dent))
 			break;
 	}
+	reader_release(&r);
 
 	if (*oidlen < dent.oidlen)
 		return TEE_ERROR_SHORT_BUFFER;
