@@ -319,11 +319,7 @@ enum pkcs11_rc create_object_uuid(struct ck_token *token,
 {
 	assert(!obj->uuid);
 
-	obj->uuid = TEE_Malloc(sizeof(TEE_UUID),
-			       TEE_USER_MEM_HINT_NO_FILL_ZERO);
-	if (!obj->uuid)
-		return PKCS11_CKR_DEVICE_MEMORY;
-
+	obj->uuid = &obj->uuid_val;
 	obj->token = token;
 
 	do {
@@ -338,7 +334,6 @@ void destroy_object_uuid(struct ck_token *token __maybe_unused,
 {
 	assert(get_persistent_obj_idx(token, obj->uuid) < 0);
 
-	TEE_Free(obj->uuid);
 	obj->uuid = NULL;
 }
 
@@ -649,16 +644,9 @@ struct ck_token *init_persistent_db(unsigned int token_id)
 		for (idx = 0; idx < db_objs->count; idx++) {
 			/* Create an empty object instance */
 			struct pkcs11_object *obj = NULL;
-			TEE_UUID *uuid = NULL;
 
-			uuid = TEE_Malloc(sizeof(TEE_UUID),
-					  TEE_USER_MEM_HINT_NO_FILL_ZERO);
-			if (!uuid)
-				goto error;
-
-			TEE_MemMove(uuid, &db_objs->uuids[idx], sizeof(*uuid));
-
-			obj = create_token_object(NULL, uuid, token);
+			obj = create_token_object(NULL, &db_objs->uuids[idx],
+						  token);
 			if (!obj)
 				TEE_Panic(0);
 

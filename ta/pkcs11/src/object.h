@@ -23,6 +23,7 @@ struct pkcs11_session;
  * token: associated token for the object
  * uuid: object UUID in the persistent database if a persistent object, or NULL
  * attribs_hdl: GPD TEE attributes handles if persistent object
+ * uuid_val: storage of the UUID uuid points to
  */
 struct pkcs11_object {
 	LIST_ENTRY(pkcs11_object) link;
@@ -32,6 +33,7 @@ struct pkcs11_object {
 	struct ck_token *token;
 	TEE_UUID *uuid;
 	TEE_ObjectHandle attribs_hdl;
+	TEE_UUID uuid_val;
 };
 
 LIST_HEAD(object_list, pkcs11_object);
@@ -57,7 +59,7 @@ uint32_t pkcs11_object2handle(struct pkcs11_object *obj,
 			      struct pkcs11_session *session);
 
 struct pkcs11_object *create_token_object(struct obj_attrs *head,
-					  TEE_UUID *uuid,
+					  const TEE_UUID *uuid,
 					  struct ck_token *token);
 
 enum pkcs11_rc create_object(void *session, struct obj_attrs **attributes,
