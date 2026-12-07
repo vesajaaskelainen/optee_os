@@ -115,7 +115,6 @@ static void cleanup_volatile_obj_ref(struct pkcs11_object *obj)
 		TEE_CloseObject(obj->attribs_hdl);
 
 	TEE_Free(obj->attributes);
-	TEE_Free(obj->uuid);
 	TEE_Free(obj);
 }
 
@@ -208,13 +207,15 @@ static struct pkcs11_object *create_obj_instance(struct obj_attrs *head,
 }
 
 struct pkcs11_object *create_token_object(struct obj_attrs *head,
-					  TEE_UUID *uuid,
+					  const TEE_UUID *uuid,
 					  struct ck_token *token)
 {
 	struct pkcs11_object *obj = create_obj_instance(head, token);
 
-	if (obj)
-		obj->uuid = uuid;
+	if (obj) {
+		obj->uuid_val = *uuid;
+		obj->uuid = &obj->uuid_val;
+	}
 
 	return obj;
 }
