@@ -26,6 +26,7 @@
 #define TEE_MAIN_ALGO_SHA3_256   0x09
 #define TEE_MAIN_ALGO_SHA3_384   0x0A
 #define TEE_MAIN_ALGO_SHA3_512   0x0B
+#define TEE_MAIN_ALGO_MD5SHA1    0x0F /* From TEE_ALG_MD5SHA1 */
 #define TEE_MAIN_ALGO_AES        0x10
 #define TEE_MAIN_ALGO_DES        0x11
 #define TEE_MAIN_ALGO_DES2       0x12
@@ -67,120 +68,461 @@
 #define TEE_CHAIN_MODE_PKCS1_PSS_MGF1   0x9	/* ??? */
 
 
+/*
+ * Value not defined in the GP spec, the digest hash of TEE_ALG_SM2_DSA_SM3:
+ * bits 15-12 of its identifier are 0x6, which would yield SHA-512 if the
+ * bit fields of TEE Internal Core API v1.1 were applied.
+ */
+#define __TEE_MAIN_HASH_SM3 0x7
+
+/*
+ * Algorithm descriptors
+ *
+ * Since TEE Internal Core API v1.2 algorithm identifiers are no longer bit
+ * fields (v1.4 section 6.10.1): "no special significance is given to the
+ * bit positions within algorithm identifier values". The class, main
+ * algorithm, chain mode and hashes of each supported identifier are listed
+ * below instead, packed as:
+ *
+ * bits 31:28	operation class (TEE_OPERATION_*), 0 for an unknown algorithm
+ * bits 23:16	main algorithm (TEE_MAIN_ALGO_*)
+ * bits 15:12	chain mode (TEE_CHAIN_MODE_*) of a block cipher mode, and
+ *		TEE_CHAIN_MODE_PKCS1_PSS_MGF1 for RSASSA-PSS
+ * bits 11:8	digest hash (the main algorithm of the hash of a signature
+ *		or key derivation)
+ * bits 7:4	internal hash (the MGF1 hash of RSA OAEP and PSS)
+ *
+ * Fields that do not apply are 0. An identifier missing from the list
+ * decodes as 0 throughout: unknown, not guessed from its bits.
+ *
+ * The digest hash of ECDSA is the hash of the algorithm, as for RSA and
+ * DSA: GP v1.2 replaced TEE_ALG_ECDSA_P192 to TEE_ALG_ECDSA_P521, whose
+ * bits 15:12 gave the NIST curve, with TEE_ALG_ECDSA_SHA1 to
+ * TEE_ALG_ECDSA_SHA512 of the same values, which give the hash.
+ */
+#define __TEE_ALG_DESC(class, main, chain, dhash, ihash) \
+	((uint32_t)(class) << 28 | (uint32_t)(main) << 16 | \
+	 (uint32_t)(chain) << 12 | (uint32_t)(dhash) << 8 | \
+	 (uint32_t)(ihash) << 4)
+#define __TEE_ALG(class, main) \
+	__TEE_ALG_DESC(TEE_OPERATION_##class, TEE_MAIN_ALGO_##main, 0, 0, 0)
+#define __TEE_ALG_MODE(class, main, mode) \
+	__TEE_ALG_DESC(TEE_OPERATION_##class, TEE_MAIN_ALGO_##main, \
+		       TEE_CHAIN_MODE_##mode, 0, 0)
+#define __TEE_ALG_HASH(class, main, dhash, ihash) \
+	__TEE_ALG_DESC(TEE_OPERATION_##class, TEE_MAIN_ALGO_##main, 0, \
+		       (dhash), (ihash))
+#define __TEE_ALG_RSA_PSS(dhash, ihash) \
+	__TEE_ALG_DESC(TEE_OPERATION_ASYMMETRIC_SIGNATURE, TEE_MAIN_ALGO_RSA, \
+		       TEE_CHAIN_MODE_PKCS1_PSS_MGF1, (dhash), (ihash))
+
+static inline uint32_t __tee_alg_desc(uint32_t algo)
+{
+	switch (algo) {
+	/* Cipher */
+	case TEE_ALG_AES_ECB_NOPAD:
+		return __TEE_ALG_MODE(CIPHER, AES, ECB_NOPAD);
+	case TEE_ALG_AES_CBC_NOPAD:
+	case TEE_ALG_AES_CBC_PKCS5:
+		return __TEE_ALG_MODE(CIPHER, AES, CBC_NOPAD);
+	case TEE_ALG_AES_CTR:
+		return __TEE_ALG_MODE(CIPHER, AES, CTR);
+	case TEE_ALG_AES_CTS:
+		return __TEE_ALG_MODE(CIPHER, AES, CTS);
+	case TEE_ALG_AES_XTS:
+		return __TEE_ALG_MODE(CIPHER, AES, XTS);
+	case TEE_ALG_DES_ECB_NOPAD:
+		return __TEE_ALG_MODE(CIPHER, DES, ECB_NOPAD);
+	case TEE_ALG_DES_CBC_NOPAD:
+	case TEE_ALG_DES_CBC_PKCS5:
+		return __TEE_ALG_MODE(CIPHER, DES, CBC_NOPAD);
+	case TEE_ALG_DES3_ECB_NOPAD:
+		return __TEE_ALG_MODE(CIPHER, DES3, ECB_NOPAD);
+	case TEE_ALG_DES3_CBC_NOPAD:
+	case TEE_ALG_DES3_CBC_PKCS5:
+		return __TEE_ALG_MODE(CIPHER, DES3, CBC_NOPAD);
+	case TEE_ALG_SM4_ECB_NOPAD:
+	case TEE_ALG_SM4_ECB_PKCS5:
+		return __TEE_ALG_MODE(CIPHER, SM4, ECB_NOPAD);
+	case TEE_ALG_SM4_CBC_NOPAD:
+	case TEE_ALG_SM4_CBC_PKCS5:
+		return __TEE_ALG_MODE(CIPHER, SM4, CBC_NOPAD);
+	case TEE_ALG_SM4_CTR:
+		return __TEE_ALG_MODE(CIPHER, SM4, CTR);
+	case TEE_ALG_SM4_XTS:
+		return __TEE_ALG_MODE(CIPHER, SM4, XTS);
+	case TEE_ALG_CHACHA20:
+		return __TEE_ALG(CIPHER, CHACHA20);
+	/* MAC */
+	case TEE_ALG_HMAC_MD5:
+		return __TEE_ALG(MAC, MD5);
+	case TEE_ALG_HMAC_SHA1:
+		return __TEE_ALG(MAC, SHA1);
+	case TEE_ALG_HMAC_SHA224:
+		return __TEE_ALG(MAC, SHA224);
+	case TEE_ALG_HMAC_SHA256:
+		return __TEE_ALG(MAC, SHA256);
+	case TEE_ALG_HMAC_SHA384:
+		return __TEE_ALG(MAC, SHA384);
+	case TEE_ALG_HMAC_SHA512:
+		return __TEE_ALG(MAC, SHA512);
+	case TEE_ALG_HMAC_SM3:
+		return __TEE_ALG(MAC, SM3);
+	case TEE_ALG_HMAC_SHA3_224:
+		return __TEE_ALG(MAC, SHA3_224);
+	case TEE_ALG_HMAC_SHA3_256:
+		return __TEE_ALG(MAC, SHA3_256);
+	case TEE_ALG_HMAC_SHA3_384:
+		return __TEE_ALG(MAC, SHA3_384);
+	case TEE_ALG_HMAC_SHA3_512:
+		return __TEE_ALG(MAC, SHA3_512);
+	case TEE_ALG_AES_CBC_MAC_NOPAD:
+		return __TEE_ALG_MODE(MAC, AES, CBC_NOPAD);
+	case TEE_ALG_AES_CBC_MAC_PKCS5:
+		return __TEE_ALG_MODE(MAC, AES, CBC_MAC_PKCS5);
+	case TEE_ALG_AES_CMAC:
+		return __TEE_ALG_MODE(MAC, AES, CMAC);
+	case TEE_ALG_DES_CBC_MAC_NOPAD:
+		return __TEE_ALG_MODE(MAC, DES, CBC_NOPAD);
+	case TEE_ALG_DES_CBC_MAC_PKCS5:
+		return __TEE_ALG_MODE(MAC, DES, CBC_MAC_PKCS5);
+	case TEE_ALG_DES3_CBC_MAC_NOPAD:
+		return __TEE_ALG_MODE(MAC, DES3, CBC_NOPAD);
+	case TEE_ALG_DES3_CBC_MAC_PKCS5:
+		return __TEE_ALG_MODE(MAC, DES3, CBC_MAC_PKCS5);
+	case TEE_ALG_DES3_CMAC:
+		return __TEE_ALG_MODE(MAC, DES3, CMAC);
+	case TEE_ALG_POLY1305:
+		return __TEE_ALG(MAC, POLY1305);
+	/* Authenticated encryption */
+	case TEE_ALG_AES_CCM:
+		return __TEE_ALG_MODE(AE, AES, CCM);
+	case TEE_ALG_AES_GCM:
+		return __TEE_ALG_MODE(AE, AES, GCM);
+	case TEE_ALG_CHACHA20_POLY1305:
+		return __TEE_ALG(AE, CHACHA20);
+	/* Digest */
+	case TEE_ALG_MD5:
+		return __TEE_ALG(DIGEST, MD5);
+	case TEE_ALG_SHA1:
+		return __TEE_ALG(DIGEST, SHA1);
+	case TEE_ALG_SHA224:
+		return __TEE_ALG(DIGEST, SHA224);
+	case TEE_ALG_SHA256:
+		return __TEE_ALG(DIGEST, SHA256);
+	case TEE_ALG_SHA384:
+		return __TEE_ALG(DIGEST, SHA384);
+	case TEE_ALG_SHA512:
+		return __TEE_ALG(DIGEST, SHA512);
+	case TEE_ALG_SM3:
+		return __TEE_ALG(DIGEST, SM3);
+	case TEE_ALG_SHA3_224:
+		return __TEE_ALG(DIGEST, SHA3_224);
+	case TEE_ALG_SHA3_256:
+		return __TEE_ALG(DIGEST, SHA3_256);
+	case TEE_ALG_SHA3_384:
+		return __TEE_ALG(DIGEST, SHA3_384);
+	case TEE_ALG_SHA3_512:
+		return __TEE_ALG(DIGEST, SHA3_512);
+	case TEE_ALG_MD5SHA1:
+		return __TEE_ALG(DIGEST, MD5SHA1);
+	case TEE_ALG_SHAKE128:
+		return __TEE_ALG(DIGEST, SHAKE128);
+	case TEE_ALG_SHAKE256:
+		return __TEE_ALG(DIGEST, SHAKE256);
+	/* Asymmetric cipher */
+	case TEE_ALG_RSA_NOPAD:
+	case TEE_ALG_RSAES_PKCS1_V1_5:
+		return __TEE_ALG(ASYMMETRIC_CIPHER, RSA);
+	case TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA1:
+		return __TEE_ALG_HASH(ASYMMETRIC_CIPHER, RSA,
+				      0, TEE_MAIN_ALGO_SHA1);
+	case TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA224:
+		return __TEE_ALG_HASH(ASYMMETRIC_CIPHER, RSA,
+				      0, TEE_MAIN_ALGO_SHA224);
+	case TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA256:
+		return __TEE_ALG_HASH(ASYMMETRIC_CIPHER, RSA,
+				      0, TEE_MAIN_ALGO_SHA256);
+	case TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA384:
+		return __TEE_ALG_HASH(ASYMMETRIC_CIPHER, RSA,
+				      0, TEE_MAIN_ALGO_SHA384);
+	case TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA512:
+		return __TEE_ALG_HASH(ASYMMETRIC_CIPHER, RSA,
+				      0, TEE_MAIN_ALGO_SHA512);
+	case TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA3_224:
+		return __TEE_ALG_HASH(ASYMMETRIC_CIPHER, RSA,
+				      0, TEE_MAIN_ALGO_SHA3_224);
+	case TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA3_256:
+		return __TEE_ALG_HASH(ASYMMETRIC_CIPHER, RSA,
+				      0, TEE_MAIN_ALGO_SHA3_256);
+	case TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA3_384:
+		return __TEE_ALG_HASH(ASYMMETRIC_CIPHER, RSA,
+				      0, TEE_MAIN_ALGO_SHA3_384);
+	case TEE_ALG_RSAES_PKCS1_OAEP_MGF1_SHA3_512:
+		return __TEE_ALG_HASH(ASYMMETRIC_CIPHER, RSA,
+				      0, TEE_MAIN_ALGO_SHA3_512);
+	case TEE_ALG_RSAES_PKCS1_OAEP_MGF1_MD5:
+		return __TEE_ALG_HASH(ASYMMETRIC_CIPHER, RSA,
+				      0, TEE_MAIN_ALGO_MD5);
+	case TEE_ALG_SM2_PKE:
+		return __TEE_ALG(ASYMMETRIC_CIPHER, SM2_PKE);
+	/* Asymmetric signature */
+	case TEE_ALG_RSASSA_PKCS1_V1_5_MD5:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, RSA,
+				      TEE_MAIN_ALGO_MD5, 0);
+	case TEE_ALG_RSASSA_PKCS1_V1_5_SHA1:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, RSA,
+				      TEE_MAIN_ALGO_SHA1, 0);
+	case TEE_ALG_RSASSA_PKCS1_V1_5_SHA224:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, RSA,
+				      TEE_MAIN_ALGO_SHA224, 0);
+	case TEE_ALG_RSASSA_PKCS1_V1_5_SHA256:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, RSA,
+				      TEE_MAIN_ALGO_SHA256, 0);
+	case TEE_ALG_RSASSA_PKCS1_V1_5_SHA384:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, RSA,
+				      TEE_MAIN_ALGO_SHA384, 0);
+	case TEE_ALG_RSASSA_PKCS1_V1_5_SHA512:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, RSA,
+				      TEE_MAIN_ALGO_SHA512, 0);
+	case TEE_ALG_RSASSA_PKCS1_V1_5_SHA3_224:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, RSA,
+				      TEE_MAIN_ALGO_SHA3_224, 0);
+	case TEE_ALG_RSASSA_PKCS1_V1_5_SHA3_256:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, RSA,
+				      TEE_MAIN_ALGO_SHA3_256, 0);
+	case TEE_ALG_RSASSA_PKCS1_V1_5_SHA3_384:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, RSA,
+				      TEE_MAIN_ALGO_SHA3_384, 0);
+	case TEE_ALG_RSASSA_PKCS1_V1_5_SHA3_512:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, RSA,
+				      TEE_MAIN_ALGO_SHA3_512, 0);
+	case TEE_ALG_RSASSA_PKCS1_V1_5_MD5SHA1:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, RSA,
+				      TEE_MAIN_ALGO_MD5SHA1, 0);
+	case TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA1:
+		return __TEE_ALG_RSA_PSS(TEE_MAIN_ALGO_SHA1,
+					 TEE_MAIN_ALGO_SHA1);
+	case TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA224:
+		return __TEE_ALG_RSA_PSS(TEE_MAIN_ALGO_SHA224,
+					 TEE_MAIN_ALGO_SHA224);
+	case TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA256:
+		return __TEE_ALG_RSA_PSS(TEE_MAIN_ALGO_SHA256,
+					 TEE_MAIN_ALGO_SHA256);
+	case TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA384:
+		return __TEE_ALG_RSA_PSS(TEE_MAIN_ALGO_SHA384,
+					 TEE_MAIN_ALGO_SHA384);
+	case TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA512:
+		return __TEE_ALG_RSA_PSS(TEE_MAIN_ALGO_SHA512,
+					 TEE_MAIN_ALGO_SHA512);
+	case TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA3_224:
+		return __TEE_ALG_RSA_PSS(TEE_MAIN_ALGO_SHA3_224,
+					 TEE_MAIN_ALGO_SHA3_224);
+	case TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA3_256:
+		return __TEE_ALG_RSA_PSS(TEE_MAIN_ALGO_SHA3_256,
+					 TEE_MAIN_ALGO_SHA3_256);
+	case TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA3_384:
+		return __TEE_ALG_RSA_PSS(TEE_MAIN_ALGO_SHA3_384,
+					 TEE_MAIN_ALGO_SHA3_384);
+	case TEE_ALG_RSASSA_PKCS1_PSS_MGF1_SHA3_512:
+		return __TEE_ALG_RSA_PSS(TEE_MAIN_ALGO_SHA3_512,
+					 TEE_MAIN_ALGO_SHA3_512);
+	case TEE_ALG_RSASSA_PKCS1_V1_5:
+		return __TEE_ALG(ASYMMETRIC_SIGNATURE, RSA);
+	case TEE_ALG_RSASSA_PKCS1_PSS_MGF1_MD5:
+		return __TEE_ALG_RSA_PSS(TEE_MAIN_ALGO_MD5,
+					 TEE_MAIN_ALGO_MD5);
+	case TEE_ALG_DSA_SHA1:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, DSA,
+				      TEE_MAIN_ALGO_SHA1, 0);
+	case TEE_ALG_DSA_SHA224:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, DSA,
+				      TEE_MAIN_ALGO_SHA224, 0);
+	case TEE_ALG_DSA_SHA256:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, DSA,
+				      TEE_MAIN_ALGO_SHA256, 0);
+	case TEE_ALG_DSA_SHA3_224:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, DSA,
+				      TEE_MAIN_ALGO_SHA3_224, 0);
+	case TEE_ALG_DSA_SHA3_256:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, DSA,
+				      TEE_MAIN_ALGO_SHA3_256, 0);
+	case TEE_ALG_DSA_SHA3_384:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, DSA,
+				      TEE_MAIN_ALGO_SHA3_384, 0);
+	case TEE_ALG_DSA_SHA3_512:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, DSA,
+				      TEE_MAIN_ALGO_SHA3_512, 0);
+	case TEE_ALG_ECDSA_SHA1:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA1, 0);
+	case TEE_ALG_ECDSA_SHA224:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA224, 0);
+	case TEE_ALG_ECDSA_SHA256:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA256, 0);
+	case TEE_ALG_ECDSA_SHA384:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA384, 0);
+	case TEE_ALG_ECDSA_SHA512:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA512, 0);
+	case TEE_ALG_ECDSA_SHA3_224:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA3_224, 0);
+	case TEE_ALG_ECDSA_SHA3_256:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA3_256, 0);
+	case TEE_ALG_ECDSA_SHA3_384:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA3_384, 0);
+	case TEE_ALG_ECDSA_SHA3_512:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA3_512, 0);
+	/*
+	 * The identifiers of v1.1 tied to a NIST curve, still accepted: the
+	 * core translates them to the ECDSA of the hash their bits 15:12
+	 * gave, P-192 to SHA-1 and so on.
+	 */
+	case __OPTEE_ALG_ECDSA_P192:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA1, 0);
+	case __OPTEE_ALG_ECDSA_P224:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA224, 0);
+	case __OPTEE_ALG_ECDSA_P256:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA256, 0);
+	case __OPTEE_ALG_ECDSA_P384:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA384, 0);
+	case __OPTEE_ALG_ECDSA_P521:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, ECDSA,
+				      TEE_MAIN_ALGO_SHA512, 0);
+	case TEE_ALG_ED25519:
+		return __TEE_ALG(ASYMMETRIC_SIGNATURE, ED25519);
+	case TEE_ALG_SM2_DSA_SM3:
+		return __TEE_ALG_HASH(ASYMMETRIC_SIGNATURE, SM2_DSA_SM3,
+				      TEE_MAIN_ALGO_SM3, 0);
+	case TEE_ALG_ED448:
+		return __TEE_ALG(ASYMMETRIC_SIGNATURE, ED448);
+	case TEE_ALG_SLHDSA:
+		return __TEE_ALG(ASYMMETRIC_SIGNATURE, SLHDSA);
+	case TEE_ALG_MLDSA:
+		return __TEE_ALG(ASYMMETRIC_SIGNATURE, MLDSA);
+	/* Key derivation */
+	case TEE_ALG_DH_DERIVE_SHARED_SECRET:
+		return __TEE_ALG(KEY_DERIVATION, DH);
+	case TEE_ALG_ECDH_DERIVE_SHARED_SECRET:
+	/* The identifiers of v1.1 tied to a NIST curve, still accepted */
+	case __OPTEE_ALG_ECDH_P192:
+	case __OPTEE_ALG_ECDH_P224:
+	case __OPTEE_ALG_ECDH_P256:
+	case __OPTEE_ALG_ECDH_P384:
+	case __OPTEE_ALG_ECDH_P521:
+		return __TEE_ALG(KEY_DERIVATION, ECDH);
+	case TEE_ALG_X25519:
+		return __TEE_ALG(KEY_DERIVATION, X25519);
+	case TEE_ALG_SM2_KEP:
+		return __TEE_ALG(KEY_DERIVATION, SM2_KEP);
+	case TEE_ALG_X448:
+		return __TEE_ALG(KEY_DERIVATION, X448);
+	case TEE_ALG_HKDF:
+		return __TEE_ALG(KEY_DERIVATION, HKDF);
+	case TEE_ALG_HKDF_MD5_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, HKDF,
+				      TEE_MAIN_ALGO_MD5, 0);
+	case TEE_ALG_HKDF_SHA1_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, HKDF,
+				      TEE_MAIN_ALGO_SHA1, 0);
+	case TEE_ALG_HKDF_SHA224_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, HKDF,
+				      TEE_MAIN_ALGO_SHA224, 0);
+	case TEE_ALG_HKDF_SHA256_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, HKDF,
+				      TEE_MAIN_ALGO_SHA256, 0);
+	case TEE_ALG_HKDF_SHA384_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, HKDF,
+				      TEE_MAIN_ALGO_SHA384, 0);
+	case TEE_ALG_HKDF_SHA512_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, HKDF,
+				      TEE_MAIN_ALGO_SHA512, 0);
+	case TEE_ALG_CONCAT_KDF_SHA1_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, CONCAT_KDF,
+				      TEE_MAIN_ALGO_SHA1, 0);
+	case TEE_ALG_CONCAT_KDF_SHA224_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, CONCAT_KDF,
+				      TEE_MAIN_ALGO_SHA224, 0);
+	case TEE_ALG_CONCAT_KDF_SHA256_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, CONCAT_KDF,
+				      TEE_MAIN_ALGO_SHA256, 0);
+	case TEE_ALG_CONCAT_KDF_SHA384_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, CONCAT_KDF,
+				      TEE_MAIN_ALGO_SHA384, 0);
+	case TEE_ALG_CONCAT_KDF_SHA512_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, CONCAT_KDF,
+				      TEE_MAIN_ALGO_SHA512, 0);
+	case TEE_ALG_PBKDF2_HMAC_SHA1_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, PBKDF2,
+				      TEE_MAIN_ALGO_SHA1, 0);
+	case TEE_ALG_PBKDF2_HMAC_SHA224_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, PBKDF2,
+				      TEE_MAIN_ALGO_SHA224, 0);
+	case TEE_ALG_PBKDF2_HMAC_SHA256_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, PBKDF2,
+				      TEE_MAIN_ALGO_SHA256, 0);
+	case TEE_ALG_PBKDF2_HMAC_SHA384_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, PBKDF2,
+				      TEE_MAIN_ALGO_SHA384, 0);
+	case TEE_ALG_PBKDF2_HMAC_SHA512_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, PBKDF2,
+				      TEE_MAIN_ALGO_SHA512, 0);
+	case TEE_ALG_PBKDF2_HMAC_SM3_DERIVE_KEY:
+		return __TEE_ALG_HASH(KEY_DERIVATION, PBKDF2,
+				      TEE_MAIN_ALGO_SM3, 0);
+	/* Key encapsulation */
+	case TEE_ALG_MLKEM:
+		return __TEE_ALG(ENCAPSULATE, MLKEM);
+	default:
+		return 0;
+	}
+}
+
 static inline uint32_t __tee_alg_get_class(uint32_t algo)
 {
-	if (algo == TEE_ALG_SM2_PKE)
-		return TEE_OPERATION_ASYMMETRIC_CIPHER;
-	if (algo == TEE_ALG_SM2_KEP)
-		return TEE_OPERATION_KEY_DERIVATION;
-	if (algo == TEE_ALG_RSASSA_PKCS1_V1_5)
-		return TEE_OPERATION_ASYMMETRIC_SIGNATURE;
-	if (algo == TEE_ALG_DES3_CMAC)
-		return TEE_OPERATION_MAC;
-	if (algo == TEE_ALG_SM4_XTS)
-		return TEE_OPERATION_CIPHER;
-	/* GP v1.4 assigns ChaCha20-Poly1305 an ID in the cipher class */
-	if (algo == TEE_ALG_CHACHA20_POLY1305)
-		return TEE_OPERATION_AE;
-	if (algo == TEE_ALG_RSASSA_PKCS1_PSS_MGF1_MD5)
-		return TEE_OPERATION_ASYMMETRIC_SIGNATURE;
-	if (algo == TEE_ALG_RSAES_PKCS1_OAEP_MGF1_MD5)
-		return TEE_OPERATION_ASYMMETRIC_CIPHER;
-	/* GP v1.4 assigns PQC algorithms IDs in the digest class */
-	if (algo == TEE_ALG_MLDSA || algo == TEE_ALG_SLHDSA)
-		return TEE_OPERATION_ASYMMETRIC_SIGNATURE;
-	/*
-	 * One algorithm for two classes: TEE_OPERATION_DECAPSULATE is
-	 * selected from the mode where the operation is allocated.
-	 */
-	if (algo == TEE_ALG_MLKEM)
-		return TEE_OPERATION_ENCAPSULATE;
-
-	return (algo >> 28) & 0xF; /* Bits [31:28] */
+	return __tee_alg_desc(algo) >> 28;
 }
 
 #define TEE_ALG_GET_CLASS(algo) __tee_alg_get_class(algo)
 
 static inline uint32_t __tee_alg_get_main_alg(uint32_t algo)
 {
-	switch (algo) {
-	case TEE_ALG_SM2_PKE:
-		return TEE_MAIN_ALGO_SM2_PKE;
-	case TEE_ALG_SM2_KEP:
-		return TEE_MAIN_ALGO_SM2_KEP;
-	case TEE_ALG_X25519:
-		return TEE_MAIN_ALGO_X25519;
-	case TEE_ALG_ED25519:
-		return TEE_MAIN_ALGO_ED25519;
-	case TEE_ALG_ECDSA_SHA1:
-	case TEE_ALG_ECDSA_SHA224:
-	case TEE_ALG_ECDSA_SHA256:
-	case TEE_ALG_ECDSA_SHA384:
-	case TEE_ALG_ECDSA_SHA512:
-		return TEE_MAIN_ALGO_ECDSA;
-	case TEE_ALG_HKDF:
-		return TEE_MAIN_ALGO_HKDF;
-	case TEE_ALG_SHAKE128:
-		return TEE_MAIN_ALGO_SHAKE128;
-	case TEE_ALG_SHAKE256:
-		return TEE_MAIN_ALGO_SHAKE256;
-	case TEE_ALG_X448:
-		return TEE_MAIN_ALGO_X448;
-	case TEE_ALG_ED448:
-		return TEE_MAIN_ALGO_ED448;
-	case TEE_ALG_AES_CBC_PKCS5:
-		return TEE_MAIN_ALGO_AES;
-	case TEE_ALG_DES_CBC_PKCS5:
-		return TEE_MAIN_ALGO_DES;
-	case TEE_ALG_DES3_CBC_PKCS5:
-		return TEE_MAIN_ALGO_DES3;
-	case TEE_ALG_SM4_ECB_PKCS5:
-	case TEE_ALG_SM4_CBC_PKCS5:
-		return TEE_MAIN_ALGO_SM4;
-	case TEE_ALG_CHACHA20:
-	case TEE_ALG_CHACHA20_POLY1305:
-		return TEE_MAIN_ALGO_CHACHA20;
-	case TEE_ALG_POLY1305:
-		return TEE_MAIN_ALGO_POLY1305;
-	case TEE_ALG_MLDSA:
-		return TEE_MAIN_ALGO_MLDSA;
-	case TEE_ALG_SLHDSA:
-		return TEE_MAIN_ALGO_SLHDSA;
-	case TEE_ALG_MLKEM:
-		return TEE_MAIN_ALGO_MLKEM;
-	default:
-		break;
-	}
-
-	return algo & 0xff;
+	return (__tee_alg_desc(algo) >> 16) & 0xff;
 }
 
 #define TEE_ALG_GET_MAIN_ALG(algo) __tee_alg_get_main_alg(algo)
 
-	/* Bits [11:8] */
-#define TEE_ALG_GET_CHAIN_MODE(algo)    (((algo) >> 8) & 0xF)
+static inline uint32_t __tee_alg_get_chain_mode(uint32_t algo)
+{
+	return (__tee_alg_desc(algo) >> 12) & 0xf;
+}
 
-/*
- * Value not defined in the GP spec, and not used as bits 15-12 of any TEE_ALG*
- * value. TEE_ALG_SM2_DSA_SM3 has value 0x6 for bits 15-12 which would yield the
- * SHA512 digest if we were to apply the bit masks that were valid up to the TEE
- * Internal Core API v1.1.
- */
-#define __TEE_MAIN_HASH_SM3 0x7
+#define TEE_ALG_GET_CHAIN_MODE(algo) __tee_alg_get_chain_mode(algo)
 
 static inline uint32_t __tee_alg_get_digest_hash(uint32_t algo)
 {
-	if (algo == TEE_ALG_SM2_DSA_SM3)
-		return __TEE_MAIN_HASH_SM3;
-
-	/* Bits [15:12] */
-	return (algo >> 12) & 0xF;
+	return (__tee_alg_desc(algo) >> 8) & 0xf;
 }
 
 #define TEE_ALG_GET_DIGEST_HASH(algo) __tee_alg_get_digest_hash(algo)
 
-	/* Bits [23:20] */
-#define TEE_ALG_GET_INTERNAL_HASH(algo) (((algo) >> 20) & 0x7)
+static inline uint32_t __tee_alg_get_internal_hash(uint32_t algo)
+{
+	return (__tee_alg_desc(algo) >> 4) & 0xf;
+}
+
+#define TEE_ALG_GET_INTERNAL_HASH(algo) __tee_alg_get_internal_hash(algo)
 
 static inline uint32_t __tee_alg_get_key_type(uint32_t algo, bool with_priv)
 {
