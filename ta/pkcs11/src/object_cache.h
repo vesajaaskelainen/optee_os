@@ -11,6 +11,7 @@
 
 struct obj_attrs;
 struct pkcs11_object;
+struct pkcs11_token_stats;
 
 /*
  * Cache of the attributes of token objects: an arena of
@@ -72,5 +73,19 @@ void object_attrs_free(struct obj_attrs *attrs);
 
 /* object_cache_holds() - Whether @attrs lies in the arena */
 bool object_cache_holds(const struct obj_attrs *attrs);
+
+/* object_cache_count_hit() - An object used had its attributes in memory */
+void object_cache_count_hit(void);
+
+/* object_cache_count_load() - Attributes were loaded from secure storage */
+void object_cache_count_load(void);
+
+/*
+ * object_cache_get_stats() - Set the cache and TEE key fields of @st
+ *
+ * cache_size, cache_used, cache_peak, cache_hits, cache_loads,
+ * cache_evictions, tee_keys and tee_keys_max.
+ */
+void object_cache_get_stats(struct pkcs11_token_stats *st);
 
 #endif /*PKCS11_TA_OBJECT_CACHE_H*/

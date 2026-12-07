@@ -6,11 +6,13 @@
 #include <assert.h>
 #include <compiler.h>
 #include <malloc.h>
+#include <pkcs11_ta.h>
 #include <stdint.h>
 #include <sys/queue.h>
 #include <tee_internal_api.h>
 #include <trace.h>
 #include <types_ext.h>
+#include <util.h>
 
 #include "attributes.h"
 #include "object.h"
@@ -32,6 +34,15 @@ static_assert(CACHE_SIZE == 0 || CACHE_SIZE >= 16 * 1024);
 /* Recency mark of the current command, the age of an object counts from */
 static uint32_t command_mark;
 
+/* Statistics, see struct pkcs11_token_stats */
+static struct {
+	uint32_t used;
+	uint32_t peak;
+	uint32_t hits;
+	uint32_t loads;
+	uint32_t evictions;
+} stats;
+
 static void free_tee_key(struct pkcs11_object *obj)
 {
 	if (obj->key_handle == TEE_HANDLE_NULL)
@@ -44,6 +55,11 @@ static void free_tee_key(struct pkcs11_object *obj)
 #if CACHE_SIZE > 0
 static uint8_t cache_arena[CACHE_SIZE] __aligned(16);
 static struct malloc_ctx *cache_ctx;
+
+static size_t attrs_size(const struct obj_attrs *attrs)
+{
+	return sizeof(*attrs) + attrs->attrs_size;
+}
 
 bool object_cache_holds(const struct obj_attrs *attrs)
 {
@@ -72,6 +88,8 @@ void object_attrs_free(struct obj_attrs *attrs)
 		return;
 
 	if (object_cache_holds(attrs)) {
+		assert(stats.used >= attrs_size(attrs));
+		stats.used -= attrs_size(attrs);
 		/* Private keys are in them: wipe */
 		raw_free(attrs, cache_ctx, true);
 		return;
@@ -157,12 +175,17 @@ static struct obj_attrs *arena_alloc(size_t size, struct pkcs11_object *keep,
 			return NULL;
 
 		drop_attributes(victim);
+		stats.evictions++;
 	}
 
 	/* The allocator keeps the attributes within the arena */
 	assert(object_cache_holds(attrs) &&
 	       (vaddr_t)attrs + size <= (vaddr_t)cache_arena +
 					 sizeof(cache_arena));
+
+	/* Accounted as the attributes it is to hold, see object_attrs_free() */
+	stats.used += size;
+	stats.peak = MAX(stats.peak, stats.used);
 
 	return attrs;
 }
@@ -192,7 +215,7 @@ static void arena_command_end(void)
 		if (!obj)
 			break;
 
-		size = sizeof(*obj->attributes) + obj->attributes->attrs_size;
+		size = attrs_size(obj->attributes);
 		attrs = arena_alloc(size, obj, false);
 		if (attrs) {
 			TEE_MemMove(attrs, obj->attributes, size);
@@ -202,6 +225,7 @@ static void arena_command_end(void)
 			obj->attributes = attrs;
 		} else {
 			drop_attributes(obj);
+			stats.evictions++;
 		}
 	}
 }
@@ -294,4 +318,40 @@ void object_cache_release(struct pkcs11_object *obj)
 {
 	/* Unsigned: one command older than the current one */
 	obj->last_use = command_mark - 1;
+}
+
+void object_cache_count_hit(void)
+{
+	stats.hits++;
+}
+
+void object_cache_count_load(void)
+{
+	stats.loads++;
+}
+
+void object_cache_get_stats(struct pkcs11_token_stats *st)
+{
+	struct pkcs11_object *obj = NULL;
+	unsigned int n = 0;
+
+	st->cache_size = CACHE_SIZE;
+	st->cache_used = stats.used;
+	st->cache_peak = stats.peak;
+	st->cache_hits = stats.hits;
+	st->cache_loads = stats.loads;
+	st->cache_evictions = stats.evictions;
+	st->tee_keys_max = CFG_PKCS11_TA_TEE_KEYS_MAX;
+	st->tee_keys = 0;
+
+	for (n = 0; n < CFG_PKCS11_TA_TOKEN_COUNT; n++) {
+		struct ck_token *token = get_token(n);
+
+		if (!token)
+			continue;
+
+		LIST_FOREACH(obj, &token->object_list, link)
+			if (obj->key_handle != TEE_HANDLE_NULL)
+				st->tee_keys++;
+	}
 }

@@ -215,6 +215,7 @@ static const struct any_id __maybe_unused string_ta_cmd[] = {
 	PKCS11_ID(PKCS11_CMD_VERIFY_SIGNATURE_ONESHOT),
 	PKCS11_ID(PKCS11_CMD_VERIFY_SIGNATURE_UPDATE),
 	PKCS11_ID(PKCS11_CMD_VERIFY_SIGNATURE_FINAL),
+	PKCS11_ID(PKCS11_CMD_TOKEN_STATS),
 };
 
 static const struct any_id __maybe_unused string_slot_flags[] = {

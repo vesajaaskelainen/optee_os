@@ -7,6 +7,7 @@
 #define PKCS11_TA_OBJECT_INDEX_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 struct obj_attrs;
 struct object_index_query;
@@ -35,6 +36,12 @@ void object_index_update(struct pkcs11_object *obj);
 
 /* object_index_free() - Free the index of an object */
 void object_index_free(struct pkcs11_object *obj);
+
+/* object_index_size() - Bytes allocated for the index of @obj, 0 if none */
+size_t object_index_size(const struct pkcs11_object *obj);
+
+/* object_index_min_size() - Bytes allocated for an index, at the least */
+size_t object_index_min_size(void);
 
 /*
  * object_index_is_private() - Whether @obj is private, from its index

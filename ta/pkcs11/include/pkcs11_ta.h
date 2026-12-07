@@ -812,6 +812,21 @@ enum pkcs11_ta_cmd {
 	 * C_VerifySignatureFinal().
 	 */
 	PKCS11_CMD_VERIFY_SIGNATURE_FINAL = 58,
+
+	/*
+	 * PKCS11_CMD_TOKEN_STATS - Statistics of a token, of the cache of
+	 *                          object attributes and of the TA memory
+	 *
+	 * [in]  memref[0] = [
+	 *              32bit slot ID,
+	 *       ]
+	 * [out] memref[0] = 32bit return code, enum pkcs11_rc
+	 * [out] memref[2] = (struct pkcs11_token_stats)stats
+	 *
+	 * Not a PKCS#11 function: OP-TEE specific, offered by libckteec in
+	 * its vendor interface.
+	 */
+	PKCS11_CMD_TOKEN_STATS = 59,
 };
 
 /*
@@ -949,6 +964,58 @@ struct pkcs11_token_info {
 	uint8_t hardware_version[2];
 	uint8_t firmware_version[2];
 	uint8_t utc_time[16];
+};
+
+/*
+ * Arguments for PKCS11_CMD_TOKEN_STATS
+ *
+ * The TA heap holds, for each token object stored, its bookkeeping and its
+ * search index: the metadata, which limits the number of objects the
+ * tokens can hold. The attributes of the objects in use are cached in an
+ * arena apart from the heap.
+ *
+ * @version:		PKCS11_TOKEN_STATS_VERSION
+ * @token_objects:	token objects stored in this token
+ * @objects:		token objects stored in all tokens of the TA
+ * @objects_loaded:	of these, those whose attributes are in memory
+ * @objects_indexed:	of these, those with a search index
+ * @heap_size:		TA heap, in bytes
+ * @heap_reserve:	part of it kept for the operations, not for objects
+ * @metadata_size:	estimated heap used by the metadata of all objects
+ * @objects_left:	estimated number of objects that can still be
+ *			stored, at the average metadata size per object
+ * @cache_size:		arena of the attribute cache, in bytes, 0 without
+ * @cache_used:		bytes of attributes in it
+ * @cache_peak:		highest @cache_used since the TA started
+ * @cache_hits:		uses of an object whose attributes were in memory
+ * @cache_loads:	loads of attributes from secure storage
+ * @cache_evictions:	attributes dropped from memory to make room
+ * @tee_keys:		TEE key objects kept for later operations
+ * @tee_keys_max:	the most kept, CFG_PKCS11_TA_TEE_KEYS_MAX
+ *
+ * The counters count from the start of the TA. The estimates are of the
+ * allocations the TA makes, without the fragmentation of the heap.
+ */
+#define PKCS11_TOKEN_STATS_VERSION		1
+
+struct pkcs11_token_stats {
+	uint32_t version;
+	uint32_t token_objects;
+	uint32_t objects;
+	uint32_t objects_loaded;
+	uint32_t objects_indexed;
+	uint32_t heap_size;
+	uint32_t heap_reserve;
+	uint32_t metadata_size;
+	uint32_t objects_left;
+	uint32_t cache_size;
+	uint32_t cache_used;
+	uint32_t cache_peak;
+	uint32_t cache_hits;
+	uint32_t cache_loads;
+	uint32_t cache_evictions;
+	uint32_t tee_keys;
+	uint32_t tee_keys_max;
 };
 
 /*
