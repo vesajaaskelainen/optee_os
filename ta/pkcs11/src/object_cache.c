@@ -19,6 +19,8 @@
 
 #define CACHE_SIZE	CFG_PKCS11_TA_OBJ_CACHE_SIZE
 
+static_assert(CFG_PKCS11_TA_TEE_KEYS_MAX >= 0);
+
 /*
  * The arena must hold the attributes of the objects of a command, the
  * largest of which are a few kB (an ML-DSA-87 private key, a certificate):
@@ -29,6 +31,15 @@ static_assert(CACHE_SIZE == 0 || CACHE_SIZE >= 16 * 1024);
 
 /* Recency mark of the current command, the age of an object counts from */
 static uint32_t command_mark;
+
+static void free_tee_key(struct pkcs11_object *obj)
+{
+	if (obj->key_handle == TEE_HANDLE_NULL)
+		return;
+
+	TEE_FreeTransientObject(obj->key_handle);
+	obj->key_handle = TEE_HANDLE_NULL;
+}
 
 #if CACHE_SIZE > 0
 static uint8_t cache_arena[CACHE_SIZE] __aligned(16);
@@ -115,8 +126,13 @@ static struct pkcs11_object *lru_object(struct pkcs11_object *keep,
 	return victim;
 }
 
+/*
+ * The TEE key object is built from the attributes: drop it with them. An
+ * operation in progress has its own copy of the key.
+ */
 static void drop_attributes(struct pkcs11_object *obj)
 {
+	free_tee_key(obj);
 	object_attrs_free(obj->attributes);
 	obj->attributes = NULL;
 }
@@ -156,7 +172,7 @@ struct obj_attrs *object_cache_alloc(size_t size)
 	return arena_alloc(size, NULL, true);
 }
 
-void object_cache_command_end(void)
+static void arena_command_end(void)
 {
 	struct pkcs11_object *obj = NULL;
 	struct obj_attrs *attrs = NULL;
@@ -209,10 +225,60 @@ struct obj_attrs *object_cache_alloc(size_t size __unused)
 	return NULL;
 }
 
-void object_cache_command_end(void)
+static void arena_command_end(void)
 {
 }
 #endif
+
+/*
+ * The TEE key objects kept for later operations hold OP-TEE core heap,
+ * which all TAs share: keep those of the CFG_PKCS11_TA_TEE_KEYS_MAX token
+ * objects used last, free the others, least recently used first.
+ */
+static void trim_tee_keys(void)
+{
+	struct pkcs11_object *victim = NULL;
+	struct pkcs11_object *obj = NULL;
+	uint32_t victim_age = 0;
+	size_t count = 0;
+	unsigned int n = 0;
+
+	while (true) {
+		victim = NULL;
+		victim_age = 0;
+		count = 0;
+
+		for (n = 0; n < CFG_PKCS11_TA_TOKEN_COUNT; n++) {
+			struct ck_token *token = get_token(n);
+
+			if (!token)
+				continue;
+
+			LIST_FOREACH(obj, &token->object_list, link) {
+				uint32_t age = command_mark - obj->last_use;
+
+				if (obj->key_handle == TEE_HANDLE_NULL)
+					continue;
+				count++;
+				if (!victim || age > victim_age) {
+					victim = obj;
+					victim_age = age;
+				}
+			}
+		}
+
+		if (count <= CFG_PKCS11_TA_TEE_KEYS_MAX)
+			break;
+
+		free_tee_key(victim);
+	}
+}
+
+void object_cache_command_end(void)
+{
+	arena_command_end();
+	trim_tee_keys();
+}
 
 void object_cache_command_start(void)
 {
