@@ -720,6 +720,50 @@ void pkcs11_mechanism_supported_key_sizes(uint32_t proc_id,
 	}
 }
 
+/*
+ * The CK_MECHANISM_INFO flags of PKCS#11 v3.2 section 6.3.1 (Table 63) that
+ * an EC mechanism must set: the fields (only Fp here), the choices of
+ * CKA_EC_PARAMS the token takes, and the forms of the EC points.
+ *
+ * - Weierstrass curves: a named curve OID, or the explicit ecParameters
+ *   of a supported curve (byte for byte, see processing_ec.c), and
+ *   uncompressed points only.
+ * - Edwards and Montgomery curves: an OID or a curveName, and the point
+ *   encodings of RFC 8032 and RFC 7748, which are compressed forms (y and
+ *   the sign of x, or u alone).
+ * - CKM_ECDH1_DERIVE takes both Weierstrass and Montgomery keys; its peer
+ *   point is uncompressed (a compressed Weierstrass point is refused).
+ */
+#define EC_FLAGS_WEIERSTRASS	(PKCS11_CKFM_EC_F_P | \
+				 PKCS11_CKFM_EC_ECPARAMETERS | \
+				 PKCS11_CKFM_EC_OID | \
+				 PKCS11_CKFM_EC_UNCOMPRESS)
+#define EC_FLAGS_RFC_CURVES	(PKCS11_CKFM_EC_F_P | PKCS11_CKFM_EC_OID | \
+				 PKCS11_CKFM_EC_CURVENAME | \
+				 PKCS11_CKFM_EC_COMPRESS)
+
+uint32_t mechanism_ec_flags(enum pkcs11_mechanism_id id)
+{
+	switch (id) {
+	case PKCS11_CKM_EC_KEY_PAIR_GEN:
+	case PKCS11_CKM_ECDSA:
+	case PKCS11_CKM_ECDSA_SHA1:
+	case PKCS11_CKM_ECDSA_SHA224:
+	case PKCS11_CKM_ECDSA_SHA256:
+	case PKCS11_CKM_ECDSA_SHA384:
+	case PKCS11_CKM_ECDSA_SHA512:
+		return EC_FLAGS_WEIERSTRASS;
+	case PKCS11_CKM_EC_EDWARDS_KEY_PAIR_GEN:
+	case PKCS11_CKM_EDDSA:
+	case PKCS11_CKM_EC_MONTGOMERY_KEY_PAIR_GEN:
+		return EC_FLAGS_RFC_CURVES;
+	case PKCS11_CKM_ECDH1_DERIVE:
+		return EC_FLAGS_WEIERSTRASS | PKCS11_CKFM_EC_CURVENAME;
+	default:
+		return 0;
+	}
+}
+
 void mechanism_supported_key_sizes_bytes(uint32_t proc_id,
 					 uint32_t *min_key_size,
 					 uint32_t *max_key_size)
