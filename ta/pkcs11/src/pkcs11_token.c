@@ -18,6 +18,8 @@
 
 #include "attributes.h"
 #include "handle.h"
+#include "object.h"
+#include "object_cache.h"
 #include "object_index.h"
 #include "pkcs11_helpers.h"
 #include "pkcs11_token.h"
@@ -361,6 +363,117 @@ enum pkcs11_rc entry_ck_slot_info(uint32_t ptypes, TEE_Param *params)
 	return PKCS11_CKR_OK;
 }
 
+/*
+ * Heap the estimates count per allocation, beyond its size: the allocator
+ * header and the rounding of the size
+ */
+#define ALLOC_OVERHEAD		16
+
+static_assert(CFG_PKCS11_TA_HEAP_RESERVE < CFG_PKCS11_TA_HEAP_SIZE);
+
+/* Room in the TA heap for the metadata of the objects stored */
+#define METADATA_BUDGET	\
+	((uint32_t)(CFG_PKCS11_TA_HEAP_SIZE - CFG_PKCS11_TA_HEAP_RESERVE))
+
+/*
+ * Set the object and memory fields of @st: the objects stored in all
+ * tokens and in @token, and an estimate of the heap their metadata takes,
+ * from the allocations the TA makes for each: the object, its search
+ * index, and its UUID in the list of the token. An object without index
+ * yet (not loaded since the TA started) counts as an indexed one on
+ * average.
+ */
+static void get_object_stats(struct ck_token *token,
+			     struct pkcs11_token_stats *st)
+{
+	const size_t object_size = sizeof(struct pkcs11_object) +
+				   ALLOC_OVERHEAD + sizeof(TEE_UUID);
+	struct pkcs11_object *obj = NULL;
+	size_t indexes_size = 0;
+	size_t index_avg = 0;
+	size_t metadata = 0;
+	size_t per_object = 0;
+	size_t idx_size = 0;
+	unsigned int n = 0;
+
+	for (n = 0; n < CFG_PKCS11_TA_TOKEN_COUNT; n++) {
+		struct ck_token *tok = get_token(n);
+
+		if (!tok)
+			continue;
+
+		LIST_FOREACH(obj, &tok->object_list, link) {
+			st->objects++;
+			if (tok == token)
+				st->token_objects++;
+			if (obj->attributes)
+				st->objects_loaded++;
+			idx_size = object_index_size(obj);
+			if (idx_size) {
+				st->objects_indexed++;
+				indexes_size += idx_size + ALLOC_OVERHEAD;
+			}
+		}
+	}
+
+	if (st->objects_indexed)
+		index_avg = indexes_size / st->objects_indexed;
+	else
+		index_avg = object_index_min_size() + ALLOC_OVERHEAD;
+
+	metadata = st->objects * object_size + indexes_size +
+		   (st->objects - st->objects_indexed) * index_avg;
+	per_object = object_size + index_avg;
+
+	st->heap_size = CFG_PKCS11_TA_HEAP_SIZE;
+	st->heap_reserve = CFG_PKCS11_TA_HEAP_RESERVE;
+	st->metadata_size = metadata;
+	if (metadata < METADATA_BUDGET)
+		st->objects_left = (METADATA_BUDGET - metadata) / per_object;
+	else
+		st->objects_left = 0;
+}
+
+enum pkcs11_rc entry_ck_token_stats(uint32_t ptypes, TEE_Param *params)
+{
+	const uint32_t exp_pt = TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_INOUT,
+						TEE_PARAM_TYPE_NONE,
+						TEE_PARAM_TYPE_MEMREF_OUTPUT,
+						TEE_PARAM_TYPE_NONE);
+	TEE_Param *ctrl = params;
+	TEE_Param *out = params + 2;
+	enum pkcs11_rc rc = PKCS11_CKR_OK;
+	struct serialargs ctrlargs = { };
+	struct pkcs11_token_stats st = {
+		.version = PKCS11_TOKEN_STATS_VERSION,
+	};
+	struct ck_token *token = NULL;
+	uint32_t token_id = 0;
+
+	if (ptypes != exp_pt || out->memref.size != sizeof(st))
+		return PKCS11_CKR_ARGUMENTS_BAD;
+
+	serialargs_init(&ctrlargs, ctrl->memref.buffer, ctrl->memref.size);
+
+	rc = serialargs_get(&ctrlargs, &token_id, sizeof(token_id));
+	if (rc)
+		return rc;
+
+	if (serialargs_remaining_bytes(&ctrlargs))
+		return PKCS11_CKR_ARGUMENTS_BAD;
+
+	token = get_token(token_id);
+	if (!token)
+		return PKCS11_CKR_SLOT_ID_INVALID;
+
+	get_object_stats(token, &st);
+	object_cache_get_stats(&st);
+
+	TEE_MemMove(out->memref.buffer, &st, sizeof(st));
+
+	return PKCS11_CKR_OK;
+}
+
 enum pkcs11_rc entry_ck_token_info(uint32_t ptypes, TEE_Param *params)
 {
 	const uint32_t exp_pt = TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_INOUT,
@@ -388,6 +501,7 @@ enum pkcs11_rc entry_ck_token_info(uint32_t ptypes, TEE_Param *params)
 		.firmware_version = PKCS11_TOKEN_FW_VERSION,
 	};
 	char sn[sizeof(info.serial_number) + 1] = { 0 };
+	struct pkcs11_token_stats stats = { };
 	int n = 0;
 
 	if (ptypes != exp_pt || out->memref.size != sizeof(info))
@@ -422,6 +536,19 @@ enum pkcs11_rc entry_ck_token_info(uint32_t ptypes, TEE_Param *params)
 	info.flags = token->db_main->flags;
 	info.session_count = token->session_count;
 	info.rw_session_count = token->rw_session_count;
+
+	/*
+	 * Memory in which objects may be stored: the room for the metadata
+	 * of the objects in the TA heap, which all tokens share, for public
+	 * and private objects alike. A fill level, used = 1 - free / total,
+	 * not a count of the bytes of objects that still fit.
+	 */
+	get_object_stats(token, &stats);
+	info.total_public_memory = METADATA_BUDGET;
+	info.free_public_memory = METADATA_BUDGET -
+				  MIN(stats.metadata_size, METADATA_BUDGET);
+	info.total_private_memory = info.total_public_memory;
+	info.free_private_memory = info.free_public_memory;
 
 	TEE_MemMove(out->memref.buffer, &info, sizeof(info));
 

@@ -171,6 +171,9 @@ TEE_Result TA_InvokeCommandEntryPoint(void *tee_session, uint32_t cmd,
 	case PKCS11_CMD_TOKEN_INFO:
 		rc = entry_ck_token_info(ptypes, params);
 		break;
+	case PKCS11_CMD_TOKEN_STATS:
+		rc = entry_ck_token_stats(ptypes, params);
+		break;
 	case PKCS11_CMD_MECHANISM_IDS:
 		rc = entry_ck_token_mecha_ids(ptypes, params);
 		break;

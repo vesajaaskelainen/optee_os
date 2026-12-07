@@ -115,6 +115,27 @@ static size_t slot_inline_size(unsigned int slot, uint32_t size)
 	return 0;
 }
 
+size_t object_index_size(const struct pkcs11_object *obj)
+{
+	const struct object_index *idx = obj->index;
+	size_t size = 0;
+	unsigned int n = 0;
+
+	if (!idx)
+		return 0;
+
+	for (n = 0; n < SLOT_INLINE_COUNT; n++)
+		if (idx->inline_val & BIT(n))
+			size += idx->size[n];
+
+	return sizeof(*idx) + size;
+}
+
+size_t object_index_min_size(void)
+{
+	return sizeof(struct object_index);
+}
+
 void object_index_free(struct pkcs11_object *obj)
 {
 	TEE_Free(obj->index);

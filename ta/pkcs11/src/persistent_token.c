@@ -583,6 +583,7 @@ enum pkcs11_rc load_persistent_object_attributes(struct pkcs11_object *obj)
 	obj->attributes = attr;
 	attr = NULL;
 	object_cache_touch(obj);
+	object_cache_count_load();
 
 	rc = PKCS11_CKR_OK;
 

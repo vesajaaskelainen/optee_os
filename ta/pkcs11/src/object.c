@@ -73,6 +73,8 @@ enum pkcs11_rc object_from_handle(struct pkcs11_session *session,
 		rc = load_persistent_object_attributes(object);
 		if (rc)
 			return rc;
+	} else if (object->token) {
+		object_cache_count_hit();
 	}
 
 	object_cache_touch(object);

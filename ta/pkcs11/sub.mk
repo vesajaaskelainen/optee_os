@@ -30,6 +30,13 @@ CFG_PKCS11_TA_HEAP_SIZE ?= (128 * 1024)
 # the heap while loaded, as before.
 CFG_PKCS11_TA_OBJ_CACHE_SIZE ?= (64 * 1024)
 
+# Part of the TA heap kept for the operations (their working buffers, the
+# sessions), not counted as room for objects. The rest is the room for the
+# metadata of the objects stored (bookkeeping and search index, about
+# 0.3 kB per object), which C_GetTokenInfo() reports as the free and total
+# memory of the token, and PKCS11_CMD_TOKEN_STATS as the objects left.
+CFG_PKCS11_TA_HEAP_RESERVE ?= (48 * 1024)
+
 # Number of token objects whose TEE key object the TA keeps for later
 # operations, from the last used. A TEE key object is held in the OP-TEE
 # core heap, which all TAs share: from about 0.2 kB (AES-256, Ed25519) and

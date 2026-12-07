@@ -335,6 +335,7 @@ void token_invalidate_object_handles(struct pkcs11_object *obj);
 enum pkcs11_rc entry_ck_slot_list(uint32_t ptypes, TEE_Param *params);
 enum pkcs11_rc entry_ck_slot_info(uint32_t ptypes, TEE_Param *params);
 enum pkcs11_rc entry_ck_token_info(uint32_t ptypes, TEE_Param *params);
+enum pkcs11_rc entry_ck_token_stats(uint32_t ptypes, TEE_Param *params);
 enum pkcs11_rc entry_ck_token_mecha_ids(uint32_t ptypes, TEE_Param *params);
 enum pkcs11_rc entry_ck_token_mecha_info(uint32_t ptypes, TEE_Param *params);
 enum pkcs11_rc entry_ck_open_session(struct pkcs11_client *client,
