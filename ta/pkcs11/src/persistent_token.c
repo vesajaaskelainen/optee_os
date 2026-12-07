@@ -11,6 +11,7 @@
 #include <util.h>
 
 #include "attributes.h"
+#include "object_index.h"
 #include "pkcs11_token.h"
 #include "pkcs11_helpers.h"
 
@@ -543,6 +544,10 @@ out:
 			rc = update_persistent_object_attributes(obj);
 	}
 
+	/* The attributes are as when the index was built, if it was */
+	if (!rc && !obj->index)
+		object_index_update(obj);
+
 	return rc;
 }
 
@@ -579,6 +584,8 @@ enum pkcs11_rc update_persistent_object_attributes(struct pkcs11_object *obj)
 
 out:
 	TEE_CloseObject(hdl);
+	if (!res)
+		object_index_update(obj);
 	return tee2pkcs_error(res);
 }
 

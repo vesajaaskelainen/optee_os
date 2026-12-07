@@ -11,6 +11,7 @@
 #include <tee_internal_api.h>
 
 struct ck_token;
+struct object_index;
 struct obj_attrs;
 struct pkcs11_client;
 struct pkcs11_session;
@@ -24,6 +25,7 @@ struct pkcs11_session;
  * uuid: object UUID in the persistent database if a persistent object, or NULL
  * attribs_hdl: GPD TEE attributes handles if persistent object
  * uuid_val: storage of the UUID uuid points to
+ * index: search index of a token object, see object_index.h
  */
 struct pkcs11_object {
 	LIST_ENTRY(pkcs11_object) link;
@@ -34,6 +36,7 @@ struct pkcs11_object {
 	TEE_UUID *uuid;
 	TEE_ObjectHandle attribs_hdl;
 	TEE_UUID uuid_val;
+	struct object_index *index;
 };
 
 LIST_HEAD(object_list, pkcs11_object);
