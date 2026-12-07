@@ -63,6 +63,30 @@ static size_t get_ecc_key_size_bits(uint32_t curve)
 }
 
 /*
+ * The curve that TEE_ALG_ECDSA_P192 to TEE_ALG_ECDSA_P521 of GP v1.1 gave
+ * in bits 15:12, now TEE_ALG_ECDSA_SHA1 to TEE_ALG_ECDSA_SHA512 of the
+ * same values. Only that curve is accepted for each of them; 0, no curve,
+ * for any other algorithm.
+ */
+static uint32_t algo_legacy_curve(uint32_t algo)
+{
+	switch (algo) {
+	case TEE_ALG_ECDSA_SHA1:
+		return TEE_ECC_CURVE_NIST_P192;
+	case TEE_ALG_ECDSA_SHA224:
+		return TEE_ECC_CURVE_NIST_P224;
+	case TEE_ALG_ECDSA_SHA256:
+		return TEE_ECC_CURVE_NIST_P256;
+	case TEE_ALG_ECDSA_SHA384:
+		return TEE_ECC_CURVE_NIST_P384;
+	case TEE_ALG_ECDSA_SHA512:
+		return TEE_ECC_CURVE_NIST_P521;
+	default:
+		return 0;
+	}
+}
+
+/*
  * Verify if the cryptographic algorithm @algo is valid for
  * the ECC curve
  *
@@ -73,7 +97,7 @@ static bool algo_is_valid(uint32_t curve, uint32_t algo)
 {
 	unsigned int algo_op = TEE_ALG_GET_CLASS(algo);
 	unsigned int algo_id = TEE_ALG_GET_MAIN_ALG(algo);
-	unsigned int algo_curve = TEE_ALG_GET_DIGEST_HASH(algo);
+	uint32_t algo_curve = algo_legacy_curve(algo);
 
 	/* Check first the algo operation and id */
 	if ((algo_op == TEE_OPERATION_ASYMMETRIC_SIGNATURE &&
