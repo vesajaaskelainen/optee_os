@@ -36,8 +36,22 @@ struct pkcs11_object {
 
 LIST_HEAD(object_list, pkcs11_object);
 
-struct pkcs11_object *pkcs11_handle2object(uint32_t client_handle,
-					   struct pkcs11_session *session);
+/*
+ * object_from_handle() - Object of a client handle, attributes in memory
+ *
+ * @session - session the handle is used in
+ * @handle - client handle of the object
+ * @invalid_rc - return code if the handle is not one of the session's
+ * @obj - output object
+ *
+ * The attributes of a token object are loaded from secure storage if they
+ * are not in memory; they then stay in memory for the rest of the command.
+ *
+ * Return PKCS11_CKR_OK, @invalid_rc, or the error loading the attributes
+ */
+enum pkcs11_rc object_from_handle(struct pkcs11_session *session,
+				  uint32_t handle, enum pkcs11_rc invalid_rc,
+				  struct pkcs11_object **obj);
 
 uint32_t pkcs11_object2handle(struct pkcs11_object *obj,
 			      struct pkcs11_session *session);

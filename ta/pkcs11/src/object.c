@@ -30,8 +30,8 @@ LIST_HEAD(temp_obj_list, pkcs11_object) temporary_object_list =
 
 static struct ck_token *get_session_token(void *session);
 
-struct pkcs11_object *pkcs11_handle2object(uint32_t handle,
-					   struct pkcs11_session *session)
+static struct pkcs11_object *
+pkcs11_handle2object(uint32_t handle, struct pkcs11_session *session)
 {
 	struct pkcs11_object *object = NULL;
 
@@ -54,6 +54,27 @@ struct pkcs11_object *pkcs11_handle2object(uint32_t handle,
 		return NULL;
 
 	return object;
+}
+
+enum pkcs11_rc object_from_handle(struct pkcs11_session *session,
+				  uint32_t handle, enum pkcs11_rc invalid_rc,
+				  struct pkcs11_object **obj)
+{
+	struct pkcs11_object *object = pkcs11_handle2object(handle, session);
+	enum pkcs11_rc rc = PKCS11_CKR_OK;
+
+	if (!object)
+		return invalid_rc;
+
+	if (object->token && !object->attributes) {
+		rc = load_persistent_object_attributes(object);
+		if (rc)
+			return rc;
+	}
+
+	*obj = object;
+
+	return PKCS11_CKR_OK;
 }
 
 uint32_t pkcs11_object2handle(struct pkcs11_object *obj,
@@ -592,9 +613,10 @@ enum pkcs11_rc entry_destroy_object(struct pkcs11_client *client,
 	if (serialargs_remaining_bytes(&ctrlargs))
 		return PKCS11_CKR_ARGUMENTS_BAD;
 
-	object = pkcs11_handle2object(object_handle, session);
-	if (!object)
-		return PKCS11_CKR_OBJECT_HANDLE_INVALID;
+	rc = object_from_handle(session, object_handle,
+				PKCS11_CKR_OBJECT_HANDLE_INVALID, &object);
+	if (rc)
+		return rc;
 
 	/* Only session objects can be destroyed during a read-only session */
 	if (get_bool(object->attributes, PKCS11_CKA_TOKEN) &&
@@ -973,11 +995,10 @@ enum pkcs11_rc entry_get_attribute_value(struct pkcs11_client *client,
 		goto out;
 	}
 
-	obj = pkcs11_handle2object(object_handle, session);
-	if (!obj) {
-		rc = PKCS11_CKR_OBJECT_HANDLE_INVALID;
+	rc = object_from_handle(session, object_handle,
+				PKCS11_CKR_OBJECT_HANDLE_INVALID, &obj);
+	if (rc)
 		goto out;
-	}
 
 	rc = check_access_attrs_against_token(session, obj->attributes);
 	if (rc) {
@@ -1167,9 +1188,10 @@ enum pkcs11_rc entry_get_object_size(struct pkcs11_client *client,
 	if (serialargs_remaining_bytes(&ctrlargs))
 		return PKCS11_CKR_ARGUMENTS_BAD;
 
-	obj = pkcs11_handle2object(object_handle, session);
-	if (!obj)
-		return PKCS11_CKR_OBJECT_HANDLE_INVALID;
+	rc = object_from_handle(session, object_handle,
+				PKCS11_CKR_OBJECT_HANDLE_INVALID, &obj);
+	if (rc)
+		return rc;
 
 	rc = check_access_attrs_against_token(session, obj->attributes);
 	if (rc)
@@ -1227,11 +1249,10 @@ enum pkcs11_rc entry_set_attribute_value(struct pkcs11_client *client,
 		goto out;
 	}
 
-	obj = pkcs11_handle2object(object_handle, session);
-	if (!obj) {
-		rc = PKCS11_CKR_OBJECT_HANDLE_INVALID;
+	rc = object_from_handle(session, object_handle,
+				PKCS11_CKR_OBJECT_HANDLE_INVALID, &obj);
+	if (rc)
 		goto out;
-	}
 
 	/* Only session objects can be modified during a read-only session */
 	if (object_is_token(obj->attributes) &&
@@ -1369,11 +1390,10 @@ enum pkcs11_rc entry_copy_object(struct pkcs11_client *client, uint32_t ptypes,
 		goto out;
 	}
 
-	obj = pkcs11_handle2object(object_handle, session);
-	if (!obj) {
-		rc = PKCS11_CKR_OBJECT_HANDLE_INVALID;
+	rc = object_from_handle(session, object_handle,
+				PKCS11_CKR_OBJECT_HANDLE_INVALID, &obj);
+	if (rc)
 		goto out;
-	}
 
 	/* Only session objects can be modified during a read-only session */
 	if (object_is_token(obj->attributes) &&

@@ -1387,8 +1387,16 @@ static void session_logout(struct pkcs11_session *session)
 		 */
 		LIST_FOREACH(obj, &session->token->object_list, link) {
 			handle = pkcs11_object2handle(obj, sess);
+			if (!handle)
+				continue;
 
-			if (handle && object_is_private(obj->attributes))
+			/*
+			 * An object the session has a handle to may have
+			 * been released from memory: load it to tell. If it
+			 * cannot be read, drop the handle all the same.
+			 */
+			if (load_persistent_object_attributes(obj) ||
+			    object_is_private(obj->attributes))
 				handle_put(get_object_handle_db(sess), handle);
 		}
 
