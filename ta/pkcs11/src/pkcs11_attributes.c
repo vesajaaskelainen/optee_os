@@ -1985,6 +1985,9 @@ check_created_attrs_against_processing(uint32_t proc_id,
 	case PKCS11_CKM_CHACHA20:
 	case PKCS11_CKM_AES_ECB_ENCRYPT_DATA:
 	case PKCS11_CKM_AES_CBC_ENCRYPT_DATA:
+	case PKCS11_CKM_AES_KEY_WRAP:
+	case PKCS11_CKM_AES_KEY_WRAP_KWP:
+	case PKCS11_CKM_AES_KEY_WRAP_PKCS7:
 	case PKCS11_CKM_RSA_AES_KEY_WRAP:
 	case PKCS11_CKM_ML_KEM:
 		assert(check_attr_bval(proc_id, head, PKCS11_CKA_LOCAL, false));
@@ -2390,6 +2393,9 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
 	case PKCS11_CKM_CHACHA20_POLY1305:
 	case PKCS11_CKM_POLY1305:
 	case PKCS11_CKM_AES_XTS:
+	case PKCS11_CKM_AES_KEY_WRAP:
+	case PKCS11_CKM_AES_KEY_WRAP_KWP:
+	case PKCS11_CKM_AES_KEY_WRAP_PKCS7:
 		if (key_class == PKCS11_CKO_SECRET_KEY &&
 		    key_type == symm_processing_key_type(proc_id))
 			break;

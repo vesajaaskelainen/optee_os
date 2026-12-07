@@ -888,6 +888,16 @@ out:
 	return rc;
 }
 
+/* Free a buffer that may hold the value of a secret key, wiped */
+static void free_wiped(void *buf, size_t size)
+{
+	if (!buf)
+		return;
+
+	TEE_MemFill(buf, 0, size);
+	TEE_Free(buf);
+}
+
 /* Free attributes that may hold the value of a secret key, wiped */
 static void free_attrs_wiped(struct obj_attrs *head)
 {
@@ -1303,6 +1313,9 @@ enum pkcs11_rc entry_processing_key(struct pkcs11_client *client,
 		case PKCS11_FUNCTION_UNWRAP:
 			rc = unwrap_key_by_symm(session, in_buf, in_size,
 						&out_buf, &out_size);
+			if (!rc && proc_params->id == PKCS11_CKM_AES_KEY_WRAP)
+				rc = aes_kw_unwrapped_key_size(head, out_buf,
+							       &out_size);
 			break;
 		default:
 			TEE_Panic(function);
@@ -1357,7 +1370,8 @@ enum pkcs11_rc entry_processing_key(struct pkcs11_client *client,
 		goto out;
 
 done:
-	TEE_Free(out_buf);
+	/* An unwrapped key in clear */
+	free_wiped(out_buf, out_size);
 	out_buf = NULL;
 
 	TEE_Free(proc_params);
@@ -1389,8 +1403,8 @@ out:
 out_free:
 	TEE_Free(proc_params);
 	TEE_Free(template);
-	TEE_Free(head);
-	TEE_Free(out_buf);
+	free_attrs_wiped(head);
+	free_wiped(out_buf, out_size);
 
 	return rc;
 }

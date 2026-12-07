@@ -67,6 +67,9 @@ bool processing_is_tee_symm(enum pkcs11_mechanism_id proc_id)
 	case PKCS11_CKM_AES_CBC_ENCRYPT_DATA:
 	case PKCS11_CKM_CHACHA20:
 	case PKCS11_CKM_CHACHA20_POLY1305:
+	case PKCS11_CKM_AES_KEY_WRAP:
+	case PKCS11_CKM_AES_KEY_WRAP_KWP:
+	case PKCS11_CKM_AES_KEY_WRAP_PKCS7:
 		return true;
 	default:
 		return false;
@@ -93,6 +96,10 @@ pkcs2tee_algorithm(uint32_t *tee_id, struct pkcs11_attribute_head *proc_params)
 		{ PKCS11_CKM_AES_CCM, TEE_ALG_AES_CCM },
 		{ PKCS11_CKM_AES_CMAC, TEE_ALG_AES_CMAC },
 		{ PKCS11_CKM_AES_CMAC_GENERAL, TEE_ALG_AES_CMAC },
+		/* SP 800-38F key wrap, the TA runs W() on AES blocks */
+		{ PKCS11_CKM_AES_KEY_WRAP, TEE_ALG_AES_ECB_NOPAD },
+		{ PKCS11_CKM_AES_KEY_WRAP_KWP, TEE_ALG_AES_ECB_NOPAD },
+		{ PKCS11_CKM_AES_KEY_WRAP_PKCS7, TEE_ALG_AES_ECB_NOPAD },
 		/* FIPS 113 CBC-MAC, the TA pads with zeros */
 		{ PKCS11_CKM_AES_MAC, TEE_ALG_AES_CBC_MAC_NOPAD },
 		{ PKCS11_CKM_AES_MAC_GENERAL, TEE_ALG_AES_CBC_MAC_NOPAD },
@@ -925,6 +932,14 @@ init_tee_operation(struct pkcs11_session *session,
 	case PKCS11_CKM_AES_CBC_ENCRYPT_DATA:
 		rc = tee_init_derive_symm(session->processing, proc_params);
 		break;
+	case PKCS11_CKM_AES_KEY_WRAP:
+	case PKCS11_CKM_AES_KEY_WRAP_KWP:
+	case PKCS11_CKM_AES_KEY_WRAP_PKCS7:
+		rc = tee_init_aes_kw_operation(session->processing,
+					       proc_params->id,
+					       proc_params->data,
+					       proc_params->size);
+		break;
 	default:
 		TEE_Panic(proc_params->id);
 		break;
@@ -1195,6 +1210,17 @@ enum pkcs11_rc step_symm_operation(struct pkcs11_session *session,
 					      proc->data_size);
 		if (rc)
 			return rc;
+	}
+
+	/* Single part only (PKCS#11 v3.2 section 6.16.3) */
+	if (processing_is_aes_kw(proc->mecha_type)) {
+		if (step != PKCS11_FUNC_STEP_ONESHOT)
+			return PKCS11_CKR_MECHANISM_INVALID;
+
+		rc = step_aes_kw_operation(proc, function, in_buf, in_size,
+					   out_buf, &out_size);
+		output_data = true;
+		goto out;
 	}
 
 	/*
@@ -1694,6 +1720,11 @@ enum pkcs11_rc wrap_data_by_symm_enc(struct pkcs11_session *session,
 
 		*out_sz = update_sz + final_sz;
 		return PKCS11_CKR_OK;
+	case PKCS11_CKM_AES_KEY_WRAP:
+	case PKCS11_CKM_AES_KEY_WRAP_KWP:
+	case PKCS11_CKM_AES_KEY_WRAP_PKCS7:
+		return wrap_data_by_aes_kw(proc, data, data_sz, out_buf,
+					   out_sz);
 	default:
 		return PKCS11_CKR_MECHANISM_INVALID;
 	}
@@ -1765,6 +1796,11 @@ enum pkcs11_rc unwrap_key_by_symm(struct pkcs11_session *session, void *data,
 
 		*out_sz = tmp_sz;
 		break;
+	case PKCS11_CKM_AES_KEY_WRAP:
+	case PKCS11_CKM_AES_KEY_WRAP_KWP:
+	case PKCS11_CKM_AES_KEY_WRAP_PKCS7:
+		return unwrap_key_by_aes_kw(proc, data, data_sz, out_buf,
+					    out_sz);
 	default:
 		return PKCS11_CKR_MECHANISM_INVALID;
 	}
