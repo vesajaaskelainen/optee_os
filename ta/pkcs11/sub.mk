@@ -30,6 +30,14 @@ CFG_PKCS11_TA_HEAP_SIZE ?= (128 * 1024)
 # the heap while loaded, as before.
 CFG_PKCS11_TA_OBJ_CACHE_SIZE ?= (64 * 1024)
 
+# Number of token objects whose TEE key object the TA keeps for later
+# operations, from the last used. A TEE key object is held in the OP-TEE
+# core heap, which all TAs share: from about 0.2 kB (AES-256, Ed25519) and
+# 0.4 kB (P-256) to 2.9 kB (RSA-4096) on QEMU arm64. The others are freed
+# at the end of each command and built again from the attributes when
+# used. ML-DSA and ML-KEM keys are never kept.
+CFG_PKCS11_TA_TEE_KEYS_MAX ?= 4
+
 # Defines the number of PKCS11 token implemented by the PKCS11 TA
 CFG_PKCS11_TA_TOKEN_COUNT ?= 3
 

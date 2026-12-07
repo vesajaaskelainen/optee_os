@@ -26,6 +26,11 @@ struct pkcs11_object;
  * With CFG_PKCS11_TA_OBJ_CACHE_SIZE = 0, there is no arena, and the
  * attributes of token objects stay in the heap as long as they are
  * loaded, as without cache.
+ *
+ * The TEE key object of a token object, kept for later operations, is
+ * freed with its attributes, and at the end of each command beyond the
+ * CFG_PKCS11_TA_TEE_KEYS_MAX token objects used last, with or without
+ * arena.
  */
 
 /* object_cache_init() - Set up the arena, at TA start */
@@ -36,7 +41,8 @@ void object_cache_command_start(void);
 
 /*
  * object_cache_command_end() - A command ends: move the attributes of
- * token objects in the heap to the arena, or drop them
+ * token objects in the heap to the arena, or drop them, and free the TEE
+ * key objects beyond CFG_PKCS11_TA_TEE_KEYS_MAX
  */
 void object_cache_command_end(void);
 
