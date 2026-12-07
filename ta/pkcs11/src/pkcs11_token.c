@@ -18,6 +18,7 @@
 
 #include "attributes.h"
 #include "handle.h"
+#include "object_index.h"
 #include "pkcs11_helpers.h"
 #include "pkcs11_token.h"
 #include "processing.h"
@@ -1368,6 +1369,7 @@ static void session_logout(struct pkcs11_session *session)
 	TAILQ_FOREACH(sess, &client->session_list, link) {
 		struct pkcs11_object *obj = NULL;
 		struct pkcs11_object *tobj = NULL;
+		bool is_private = false;
 		uint32_t handle = 0;
 
 		if (sess->token != session->token)
@@ -1392,9 +1394,17 @@ static void session_logout(struct pkcs11_session *session)
 
 			/*
 			 * An object the session has a handle to may have
-			 * been released from memory: load it to tell. If it
-			 * cannot be read, drop the handle all the same.
+			 * been released from memory: its index tells, or
+			 * load it to tell. If it cannot be read, drop the
+			 * handle all the same.
 			 */
+			if (!obj->attributes &&
+			    object_index_is_private(obj, &is_private)) {
+				if (is_private)
+					handle_put(get_object_handle_db(sess),
+						   handle);
+				continue;
+			}
 			if (load_persistent_object_attributes(obj) ||
 			    object_is_private(obj->attributes))
 				handle_put(get_object_handle_db(sess), handle);

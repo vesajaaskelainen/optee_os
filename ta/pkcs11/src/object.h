@@ -25,6 +25,8 @@ struct pkcs11_session;
  * uuid: object UUID in the persistent database if a persistent object, or NULL
  * attribs_hdl: GPD TEE attributes handles if persistent object
  * uuid_val: storage of the UUID uuid points to
+ * last_use: recency mark of the command that last used the object, see
+ *	object_cache.h
  * index: search index of a token object, see object_index.h
  */
 struct pkcs11_object {
@@ -32,6 +34,7 @@ struct pkcs11_object {
 	struct obj_attrs *attributes;
 	TEE_ObjectHandle key_handle;
 	uint32_t key_type;
+	uint32_t last_use;
 	struct ck_token *token;
 	TEE_UUID *uuid;
 	TEE_ObjectHandle attribs_hdl;
