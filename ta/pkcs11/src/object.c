@@ -4,6 +4,7 @@
  */
 
 #include <assert.h>
+#include <config.h>
 #include <inttypes.h>
 #include <string_ext.h>
 #include <tee_internal_api.h>
@@ -12,6 +13,7 @@
 #include "attributes.h"
 #include "handle.h"
 #include "object.h"
+#include "object_index.h"
 #include "pkcs11_attributes.h"
 #include "pkcs11_helpers.h"
 #include "pkcs11_token.h"
@@ -114,6 +116,7 @@ static void cleanup_volatile_obj_ref(struct pkcs11_object *obj)
 	if (obj->attribs_hdl != TEE_HANDLE_NULL)
 		TEE_CloseObject(obj->attribs_hdl);
 
+	object_index_free(obj);
 	TEE_Free(obj->attributes);
 	TEE_Free(obj);
 }
@@ -455,6 +458,7 @@ enum pkcs11_rc create_object(void *sess, struct obj_attrs **attrs,
 		/* Move object from temporary list to target token list */
 		LIST_REMOVE(obj, link);
 		LIST_INSERT_HEAD(&session->token->object_list, obj, link);
+		object_index_update(obj);
 	} else {
 		/* Move object from temporary list to target session list */
 		LIST_REMOVE(obj, link);
@@ -695,6 +699,54 @@ static bool object_matches_template(struct pkcs11_object *obj,
 	return attributes_match_reference(obj->attributes, req_attrs);
 }
 
+/* What a search finds, from the object's attributes, which are in memory */
+static bool object_found(struct pkcs11_object *obj,
+			 struct pkcs11_session *session,
+			 struct obj_attrs *req_attrs)
+{
+	return obj->attributes &&
+	       !check_access_attrs_against_token(session, obj->attributes) &&
+	       object_matches_template(obj, req_attrs);
+}
+
+/*
+ * CFG_PKCS11_TA_INDEX_CHECK: compare the decision of the search index with
+ * the one from the attributes, loading them for the time of the check if
+ * they are not in memory.
+ */
+static void check_index_decision(struct pkcs11_object *obj,
+				 struct pkcs11_session *session,
+				 struct obj_attrs *req_attrs,
+				 struct object_index_query *query)
+{
+	enum object_index_match im = OBJECT_INDEX_UNKNOWN;
+	bool index_found = false;
+	bool loaded = false;
+	bool found = false;
+
+	im = object_index_match(obj, session, query);
+	if (im == OBJECT_INDEX_UNKNOWN)
+		return;
+
+	if (!obj->attributes) {
+		if (load_persistent_object_attributes(obj))
+			return;
+		loaded = true;
+	}
+
+	found = object_found(obj, session, req_attrs);
+	index_found = im == OBJECT_INDEX_MATCH;
+	if (found != index_found) {
+		EMSG("Search index says %s, attributes say %s",
+		     index_found ? "match" : "no match",
+		     found ? "match" : "no match");
+		TEE_Panic(0);
+	}
+
+	if (loaded)
+		release_persistent_object_attributes(obj);
+}
+
 enum pkcs11_rc entry_find_objects_init(struct pkcs11_client *client,
 				       uint32_t ptypes, TEE_Param *params)
 {
@@ -711,6 +763,7 @@ enum pkcs11_rc entry_find_objects_init(struct pkcs11_client *client,
 	struct obj_attrs *req_attrs = NULL;
 	struct pkcs11_object *obj = NULL;
 	struct pkcs11_find_objects *find_ctx = NULL;
+	struct object_index_query *query = NULL;
 	struct handle_db *object_db = NULL;
 
 	if (!client || ptypes != exp_pt)
@@ -789,29 +842,45 @@ enum pkcs11_rc entry_find_objects_init(struct pkcs11_client *client,
 
 	object_db = get_object_handle_db(session);
 
-	/* Scan token objects */
+	/* Without memory for it, the search loads objects as without index */
+	query = object_index_query_alloc(req_attrs);
+
+	/*
+	 * Scan token objects. The search index answers for an object whose
+	 * attributes are not in memory when it can, without loading them.
+	 */
 	LIST_FOREACH(obj, &session->token->object_list, link) {
+		enum object_index_match im = OBJECT_INDEX_UNKNOWN;
 		uint32_t handle = 0;
 		bool new_load = false;
+		bool found = false;
+
+		if (IS_ENABLED(CFG_PKCS11_TA_INDEX_CHECK))
+			check_index_decision(obj, session, req_attrs,
+					     query);
 
 		if (!obj->attributes) {
-			rc = load_persistent_object_attributes(obj);
-			if (rc) {
-				rc = PKCS11_CKR_GENERAL_ERROR;
-				goto out;
-			}
-
-			new_load = true;
+			im = object_index_match(obj, session, query);
+			if (im == OBJECT_INDEX_NO_MATCH)
+				continue;
 		}
 
-		if (!obj->attributes ||
-		    check_access_attrs_against_token(session,
-						     obj->attributes) ||
-		    !object_matches_template(obj, req_attrs)) {
-			if (new_load)
-				release_persistent_object_attributes(obj);
+		if (im != OBJECT_INDEX_MATCH) {
+			if (!obj->attributes) {
+				rc = load_persistent_object_attributes(obj);
+				if (rc) {
+					rc = PKCS11_CKR_GENERAL_ERROR;
+					goto out;
+				}
 
-			continue;
+				new_load = true;
+			}
+
+			found = object_found(obj, session, req_attrs);
+			if (!found && new_load)
+				release_persistent_object_attributes(obj);
+			if (!found)
+				continue;
 		}
 
 		/* Resolve object handle for object */
@@ -857,6 +926,7 @@ enum pkcs11_rc entry_find_objects_init(struct pkcs11_client *client,
 	rc = PKCS11_CKR_OK;
 
 out:
+	object_index_query_free(query);
 	TEE_Free(req_attrs);
 	TEE_Free(template);
 	release_find_obj_context(find_ctx);

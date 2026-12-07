@@ -34,6 +34,12 @@ CFG_PKCS11_TA_CHECK_VALUE_ATTRIBUTE ?= y
 # need them.
 CFG_PKCS11_TA_LEGACY_CRYPTO ?= n
 
+# When enabled, each search checks the decisions of the search index of the
+# token objects against their attributes, and panics on a difference: a
+# test configuration, so that the test suite covers the index with objects
+# in memory too.
+CFG_PKCS11_TA_INDEX_CHECK ?= n
+
 # When enabled, embed support for CKM_RSA_X_509 (a.k.a. Raw RSA) ciphering
 # and authentication. The feature can be needed for some TLS v1.2 connections.
 # Raw RSA can be unsafe if client uses a weak clear data padding scheme.
