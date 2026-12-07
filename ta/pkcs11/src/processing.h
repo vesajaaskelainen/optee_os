@@ -247,6 +247,29 @@ tee_init_chacha20_poly1305_operation(struct pkcs11_session *session,
 
 enum pkcs11_rc tee_ae_reinit_gcm_operation(struct pkcs11_session *session);
 
+/* AES key wrap specific functions */
+bool processing_is_aes_kw(enum pkcs11_mechanism_id proc_id);
+
+enum pkcs11_rc tee_init_aes_kw_operation(struct active_processing *proc,
+					 enum pkcs11_mechanism_id proc_id,
+					 const void *params, size_t size);
+
+enum pkcs11_rc step_aes_kw_operation(struct active_processing *proc,
+				     enum processing_func function,
+				     const void *in, size_t in_size,
+				     void *out, size_t *out_size);
+
+enum pkcs11_rc wrap_data_by_aes_kw(struct active_processing *proc,
+				   const void *data, uint32_t data_sz,
+				   void *out_buf, uint32_t *out_sz);
+
+enum pkcs11_rc unwrap_key_by_aes_kw(struct active_processing *proc,
+				    const void *data, uint32_t data_sz,
+				    void **out_buf, uint32_t *out_sz);
+
+enum pkcs11_rc aes_kw_unwrapped_key_size(struct obj_attrs *head,
+					 const void *data, uint32_t *size);
+
 /* Digest specific functions */
 bool processing_is_tee_digest(enum pkcs11_mechanism_id mecha_id);
 
