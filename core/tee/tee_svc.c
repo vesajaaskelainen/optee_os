@@ -14,11 +14,13 @@
 #include <kernel/tee_time.h>
 #include <kernel/trace_ta.h>
 #include <kernel/user_access.h>
+#include <kernel/virtualization.h>
 #include <memtag.h>
 #include <mm/core_memprot.h>
 #include <mm/mobj.h>
 #include <mm/tee_mm.h>
 #include <mm/vm.h>
+#include <printk.h>
 #include <stdlib_ext.h>
 #include <string.h>
 #include <tee_api_types.h>
@@ -271,6 +273,160 @@ get_prop_tee_impl_stack_hash(struct ts_session *sess __unused, void *buf,
 	return copy_to_user(buf, hash, sizeof(hash));
 }
 
+/*
+ * gpd.client.path (GP TEE Internal Core API v1.4, 4.6.1) is a CBOR
+ * gp_tee_pathList (4.1.5) from this TEE to the client Execution
+ * Environment, in the minimal form of gpd.tee.implementationStack: one
+ * gp_tee_pathItem for OP-TEE, then one for the client:
+ *
+ * - a TA of this TEE, named by its UUID, OP-TEE being its parent:
+ *   [ { 0: 0, 1: "optee-tz" },
+ *     { 0: 0, 1: "8aaaf200-2450-11e4-abe2-0002a5d5c51b", 2: "optee-tz" } ]
+ * - the normal world, which OP-TEE cannot name further and did not
+ *   install, so without a parent:
+ *   [ { 0: 0, 1: "optee-tz" }, { 0: 0, 1: "ree" } ]
+ * - with CFG_NS_VIRTUALIZATION, the hypervisor as "ree", then the guest it
+ *   started, by the ID the hypervisor gave it, which a guest cannot choose:
+ *   [ { 0: 0, 1: "optee-tz" }, { 0: 0, 1: "ree" },
+ *     { 0: 0, 1: "ree-guest-2", 2: "ree" } ]
+ *   The ID tells apart the guests running at the same time; a guest gets
+ *   a new one each time it is started, so it is no lasting identity.
+ */
+#define CLIENT_PATH_MAX_LEN	96
+
+struct cbor_buf {
+	uint8_t *data;
+	size_t len;
+};
+
+static void cbor_put(struct cbor_buf *b, uint8_t byte)
+{
+	assert(b->len < CLIENT_PATH_MAX_LEN);
+	b->data[b->len++] = byte;
+}
+
+/* A text string of up to 255 bytes */
+static void cbor_put_text(struct cbor_buf *b, const char *text)
+{
+	size_t len = strlen(text);
+	size_t n = 0;
+
+	assert(len <= UINT8_MAX);
+	if (len < 24) {
+		cbor_put(b, 0x60 | len);
+	} else {
+		cbor_put(b, 0x78);
+		cbor_put(b, len);
+	}
+	for (n = 0; n < len; n++)
+		cbor_put(b, text[n]);
+}
+
+/* The UUID in the form of RFC 9562, lower case */
+static void uuid_to_str(const TEE_UUID *uuid, char *str, size_t size)
+{
+	size_t len = 0;
+	size_t n = 0;
+
+	len = snprintk(str, size, "%08"PRIx32"-%04"PRIx16"-%04"PRIx16"-",
+		       uuid->timeLow, uuid->timeMid, uuid->timeHiAndVersion);
+	for (n = 0; n < sizeof(uuid->clockSeqAndNode) && len < size; n++) {
+		if (n == 2)
+			len += snprintk(str + len, size - len, "-");
+		len += snprintk(str + len, size - len, "%02"PRIx8,
+				uuid->clockSeqAndNode[n]);
+	}
+}
+
+static size_t get_client_path(struct ts_session *sess,
+			      uint8_t path[CLIENT_PATH_MAX_LEN])
+{
+	const TEE_Identity *id = &to_ta_session(sess)->clnt_id;
+	struct cbor_buf b = { .data = path };
+	char name[40] = { };
+
+	if (id->login != TEE_LOGIN_TRUSTED_APP &&
+	    IS_ENABLED(CFG_NS_VIRTUALIZATION))
+		cbor_put(&b, 0x83);	/* array(3) */
+	else
+		cbor_put(&b, 0x82);	/* array(2) */
+
+	cbor_put(&b, 0xa2);	/* map(2) */
+	cbor_put(&b, 0x00);	/* 0: type */
+	cbor_put(&b, 0x00);	/* path */
+	cbor_put(&b, 0x01);	/* 1: itemName */
+	cbor_put_text(&b, tee_name);
+
+	if (id->login == TEE_LOGIN_TRUSTED_APP) {
+		uuid_to_str(&id->uuid, name, sizeof(name));
+		cbor_put(&b, 0xa3);	/* map(3) */
+		cbor_put(&b, 0x00);	/* 0: type */
+		cbor_put(&b, 0x00);	/* path */
+		cbor_put(&b, 0x01);	/* 1: itemName */
+		cbor_put_text(&b, name);
+		cbor_put(&b, 0x02);	/* 2: parentName */
+		cbor_put_text(&b, tee_name);
+	} else {
+		cbor_put(&b, 0xa2);	/* map(2) */
+		cbor_put(&b, 0x00);	/* 0: type */
+		cbor_put(&b, 0x00);	/* path */
+		cbor_put(&b, 0x01);	/* 1: itemName */
+		cbor_put_text(&b, "ree");
+	}
+
+	if (id->login != TEE_LOGIN_TRUSTED_APP &&
+	    IS_ENABLED(CFG_NS_VIRTUALIZATION)) {
+		snprintk(name, sizeof(name), "ree-guest-%"PRIu16,
+			 virt_get_current_guest_id());
+		cbor_put(&b, 0xa3);	/* map(3) */
+		cbor_put(&b, 0x00);	/* 0: type */
+		cbor_put(&b, 0x00);	/* path */
+		cbor_put(&b, 0x01);	/* 1: itemName */
+		cbor_put_text(&b, name);
+		cbor_put(&b, 0x02);	/* 2: parentName */
+		cbor_put_text(&b, "ree");
+	}
+
+	return b.len;
+}
+
+static TEE_Result get_prop_client_path(struct ts_session *sess, void *buf,
+				       size_t *blen)
+{
+	uint8_t path[CLIENT_PATH_MAX_LEN] = { };
+	size_t len = get_client_path(sess, path);
+
+	if (*blen < len) {
+		*blen = len;
+		return TEE_ERROR_SHORT_BUFFER;
+	}
+	*blen = len;
+
+	return copy_to_user(buf, path, len);
+}
+
+/* gpd.client.pathHash: SHA-256 of gpd.client.path */
+static TEE_Result get_prop_client_path_hash(struct ts_session *sess,
+					    void *buf, size_t *blen)
+{
+	uint8_t path[CLIENT_PATH_MAX_LEN] = { };
+	uint8_t hash[TEE_SHA256_HASH_SIZE] = { };
+	size_t len = 0;
+
+	if (*blen < sizeof(hash)) {
+		*blen = sizeof(hash);
+		return TEE_ERROR_SHORT_BUFFER;
+	}
+	*blen = sizeof(hash);
+
+	len = get_client_path(sess, path);
+	if (tee_hash_createdigest(TEE_ALG_SHA256, path, len, hash,
+				  sizeof(hash)))
+		return TEE_ERROR_BAD_STATE;
+
+	return copy_to_user(buf, hash, sizeof(hash));
+}
+
 static TEE_Result
 get_prop_tee_sys_time_prot_level(struct ts_session *sess __unused,
 				 void *buf, size_t *blen)
@@ -388,6 +544,16 @@ const struct tee_props tee_propset_client[] = {
 		.name = "gpd.client.endian",
 		.prop_type = USER_TA_PROP_TYPE_U32,
 		.get_prop_func = get_prop_client_endian
+	},
+	{
+		.name = "gpd.client.pathHash",
+		.prop_type = USER_TA_PROP_TYPE_BINARY_BLOCK,
+		.get_prop_func = get_prop_client_path_hash
+	},
+	{
+		.name = "gpd.client.path",
+		.prop_type = USER_TA_PROP_TYPE_BINARY_BLOCK,
+		.get_prop_func = get_prop_client_path
 	},
 };
 
