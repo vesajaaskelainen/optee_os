@@ -483,7 +483,8 @@ err:
 	/* make sure that supplied "head" isn't freed */
 	obj->attributes = NULL;
 	handle_put(get_object_handle_db(session), obj_handle);
-	if (get_bool(head, PKCS11_CKA_TOKEN))
+	/* A token object has storage only once it has a UUID */
+	if (obj->uuid)
 		cleanup_persistent_object(obj, session->token);
 	else
 		cleanup_volatile_obj_ref(obj);
