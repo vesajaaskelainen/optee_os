@@ -668,22 +668,34 @@ static void release_find_obj_context(struct pkcs11_find_objects *find_ctx)
 		return;
 
 	TEE_Free(find_ctx->attributes);
-	TEE_Free(find_ctx->handles);
+	while (find_ctx->first) {
+		struct pkcs11_find_chunk *chunk = find_ctx->first;
+
+		find_ctx->first = chunk->next;
+		TEE_Free(chunk);
+	}
 	TEE_Free(find_ctx);
 }
 
 static enum pkcs11_rc find_ctx_add(struct pkcs11_find_objects *find_ctx,
 				   uint32_t handle)
 {
-	uint32_t *hdls = TEE_Realloc(find_ctx->handles,
-				     (find_ctx->count + 1) * sizeof(*hdls));
+	size_t idx = find_ctx->count % FIND_CHUNK_HANDLES;
+	struct pkcs11_find_chunk *chunk = NULL;
 
-	if (!hdls)
-		return PKCS11_CKR_DEVICE_MEMORY;
+	if (!idx) {
+		chunk = TEE_Malloc(sizeof(*chunk), TEE_MALLOC_FILL_ZERO);
+		if (!chunk)
+			return PKCS11_CKR_DEVICE_MEMORY;
 
-	find_ctx->handles = hdls;
+		if (find_ctx->last)
+			find_ctx->last->next = chunk;
+		else
+			find_ctx->first = chunk;
+		find_ctx->last = chunk;
+	}
 
-	*(find_ctx->handles + find_ctx->count) = handle;
+	find_ctx->last->handles[idx] = handle;
 	find_ctx->count++;
 
 	return PKCS11_CKR_OK;
@@ -996,9 +1008,17 @@ enum pkcs11_rc entry_find_objects(struct pkcs11_client *client,
 		return PKCS11_CKR_OPERATION_NOT_INITIALIZED;
 
 	for (count = 0; ctx->next < ctx->count && count < out_count;
-	     ctx->next++, count++)
+	     ctx->next++, count++) {
+		size_t idx = ctx->next % FIND_CHUNK_HANDLES;
+
+		if (!ctx->cur)
+			ctx->cur = ctx->first;
+		else if (!idx)
+			ctx->cur = ctx->cur->next;
+
 		TEE_MemMove(out_handles + count * sizeof(uint32_t),
-			    ctx->handles + ctx->next, sizeof(uint32_t));
+			    ctx->cur->handles + idx, sizeof(uint32_t));
+	}
 
 	/* Update output buffer according the number of handles provided */
 	out->memref.size = count * sizeof(uint32_t);

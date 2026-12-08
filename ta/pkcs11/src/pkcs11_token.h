@@ -171,11 +171,31 @@ struct active_processing {
  * @handles - array of handle of matching objects
  * @next - index of the next object handle to return to C_FindObject
  */
+/*
+ * Handles found by an object search, in chunks rather than one array, so
+ * that a search over many objects needs no large heap block
+ */
+#define FIND_CHUNK_HANDLES	62
+
+struct pkcs11_find_chunk {
+	struct pkcs11_find_chunk *next;
+	uint32_t handles[FIND_CHUNK_HANDLES];
+};
+
+/*
+ * @attributes - search template
+ * @count - number of handles found
+ * @first, @last - chunks of the handles found
+ * @next - index of the next handle to return
+ * @cur - chunk of the next handle to return
+ */
 struct pkcs11_find_objects {
 	void *attributes;
 	size_t count;
-	uint32_t *handles;
+	struct pkcs11_find_chunk *first;
+	struct pkcs11_find_chunk *last;
 	size_t next;
+	struct pkcs11_find_chunk *cur;
 };
 
 /*
