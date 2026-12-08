@@ -76,10 +76,13 @@ struct token_persistent_main {
 };
 
 /*
- * Persistent objects in the token
+ * Persistent objects in the token: the layout of the database file after
+ * struct token_persistent_main. Only @count is kept in memory: the object
+ * list of the token holds the UUIDs.
  *
  * @count - number of objects stored in the token
- * @uuids - array of object references/UUIDs (@count items)
+ * @uuids - array of object references/UUIDs (@count items); entries past
+ *	    @count are unused
  */
 struct token_persistent_objs {
 	uint32_t count;
@@ -94,7 +97,7 @@ struct token_persistent_objs {
  * @rw_session_count - Count for opened Pkcs11 read/write sessions
  * @object_list - List of the objects owned by the token
  * @db_main - Volatile copy of the persistent main database
- * @db_objs - Volatile copy of the persistent object database
+ * @db_obj_count - Number of objects in the persistent object database
  */
 struct ck_token {
 	enum pkcs11_token_state state;
@@ -105,7 +108,7 @@ struct ck_token {
 	struct object_list profile_objects;
 	/* Copy in RAM of the persistent database */
 	struct token_persistent_main *db_main;
-	struct token_persistent_objs *db_objs;
+	uint32_t db_obj_count;
 };
 
 /*
@@ -265,11 +268,10 @@ enum pkcs11_rc create_object_uuid(struct ck_token *token,
 				  struct pkcs11_object *obj);
 void destroy_object_uuid(struct ck_token *token, struct pkcs11_object *obj);
 enum pkcs11_rc unregister_persistent_object(struct ck_token *token,
-					    TEE_UUID *uuid);
+					    const TEE_UUID *uuid);
+enum pkcs11_rc unregister_all_persistent_objects(struct ck_token *token);
 enum pkcs11_rc register_persistent_object(struct ck_token *token,
-					  TEE_UUID *uuid);
-enum pkcs11_rc get_persistent_objects_list(struct ck_token *token,
-					   TEE_UUID *array, size_t *size);
+					  const TEE_UUID *uuid);
 
 /*
  * Pkcs11 session support

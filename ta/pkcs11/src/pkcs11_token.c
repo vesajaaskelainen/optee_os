@@ -378,8 +378,8 @@ static_assert(CFG_PKCS11_TA_HEAP_RESERVE < CFG_PKCS11_TA_HEAP_SIZE);
 /*
  * Set the object and memory fields of @st: the objects stored in all
  * tokens and in @token, and an estimate of the heap their metadata takes,
- * from the allocations the TA makes for each: the object, its search
- * index, and its UUID in the list of the token. An object without index
+ * from the allocations the TA makes for each: the object and its search
+ * index. An object without index
  * yet (not loaded since the TA started) counts as an indexed one on
  * average.
  */
@@ -387,7 +387,7 @@ static void get_object_stats(struct ck_token *token,
 			     struct pkcs11_token_stats *st)
 {
 	const size_t object_size = sizeof(struct pkcs11_object) +
-				   ALLOC_OVERHEAD + sizeof(TEE_UUID);
+				   ALLOC_OVERHEAD;
 	struct pkcs11_object *obj = NULL;
 	size_t indexes_size = 0;
 	size_t index_avg = 0;
@@ -1089,15 +1089,13 @@ inited:
 
 	update_persistent_db(token);
 
-	/* Remove all persistent objects */
+	/* Remove all persistent objects: try twice otherwise panic! */
+	if (unregister_all_persistent_objects(token) &&
+	    unregister_all_persistent_objects(token))
+		TEE_Panic(0);
+
 	while (!LIST_EMPTY(&token->object_list)) {
 		obj = LIST_FIRST(&token->object_list);
-
-		/* Try twice otherwise panic! */
-		if (unregister_persistent_object(token, obj->uuid) &&
-		    unregister_persistent_object(token, obj->uuid))
-			TEE_Panic(0);
-
 		cleanup_persistent_object(obj, token);
 	}
 

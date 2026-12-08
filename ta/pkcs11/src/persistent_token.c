@@ -295,24 +295,110 @@ void close_persistent_db(struct ck_token *token)
 
 	TEE_Free(token->db_main);
 	token->db_main = NULL;
-
-	TEE_Free(token->db_objs);
-	token->db_objs = NULL;
+	token->db_obj_count = 0;
 }
 
-static int get_persistent_obj_idx(struct ck_token *token, TEE_UUID *uuid)
+/*
+ * The object database in the database file of the token: the number of
+ * objects, then their UUIDs (struct token_persistent_objs). It is not
+ * copied in memory: the object list of the token holds every registered
+ * UUID, and the file is read and written in place.
+ *
+ * Each write to a persistent object is atomic, a sequence of them is not;
+ * the order of the writes keeps the database usable if the TA stops
+ * between two of them:
+ * - registration writes the UUID past the last one, then the new count:
+ *   stopped in between, the UUID lies past the count and is ignored;
+ * - unregistration copies the last UUID over the one removed, then writes
+ *   the count less one: stopped in between, the last UUID is there twice,
+ *   which loading the database repairs (load_persistent_objects()).
+ * In both cases the file of the object stays in secure storage unused,
+ * as when the TA stops between the file and the database updates.
+ */
+#define DB_COUNT_OFFSET		sizeof(struct token_persistent_main)
+#define DB_UUID_OFFSET(idx)	(DB_COUNT_OFFSET + \
+				 sizeof(struct token_persistent_objs) + \
+				 (idx) * sizeof(TEE_UUID))
+/* UUIDs read at once when scanning the database, on the stack */
+#define DB_UUID_CHUNK		8
+
+static TEE_Result write_db_data(TEE_ObjectHandle db_hdl, size_t offset,
+				const void *data, size_t size)
 {
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	res = TEE_SeekObjectData(db_hdl, offset, TEE_DATA_SEEK_SET);
+	if (res)
+		return res;
+
+	return TEE_WriteObjectData(db_hdl, data, size);
+}
+
+static TEE_Result read_db_uuids(TEE_ObjectHandle db_hdl, uint32_t first,
+				TEE_UUID *uuids, size_t count)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+	size_t size = count * sizeof(TEE_UUID);
+
+	res = TEE_SeekObjectData(db_hdl, DB_UUID_OFFSET(first),
+				 TEE_DATA_SEEK_SET);
+	if (res)
+		return res;
+
+	res = TEE_ReadObjectData(db_hdl, uuids, size, &size);
+	if (!res && size != count * sizeof(TEE_UUID))
+		res = TEE_ERROR_CORRUPT_OBJECT;
+
+	return res;
+}
+
+static TEE_Result write_db_count(TEE_ObjectHandle db_hdl, uint32_t count)
+{
+	return write_db_data(db_hdl, DB_COUNT_OFFSET, &count, sizeof(count));
+}
+
+/* Index of @uuid in the object database, or -1 if not found */
+static TEE_Result find_db_uuid(struct ck_token *token,
+			       TEE_ObjectHandle db_hdl, const TEE_UUID *uuid,
+			       int *idx)
+{
+	TEE_UUID uuids[DB_UUID_CHUNK] = { };
+	TEE_Result res = TEE_ERROR_GENERIC;
+	uint32_t first = 0;
+	size_t n = 0;
 	size_t i = 0;
 
-	if (!uuid)
-		return -1;
+	for (first = 0; first < token->db_obj_count; first += n) {
+		n = MIN(token->db_obj_count - first, (uint32_t)DB_UUID_CHUNK);
+		res = read_db_uuids(db_hdl, first, uuids, n);
+		if (res)
+			return res;
 
-	for (i = 0; i < token->db_objs->count; i++)
-		if (!TEE_MemCompare(token->db_objs->uuids + i,
-				    uuid, sizeof(TEE_UUID)))
-			return i;
+		for (i = 0; i < n; i++) {
+			if (!TEE_MemCompare(uuids + i, uuid,
+					    sizeof(TEE_UUID))) {
+				*idx = first + i;
+				return TEE_SUCCESS;
+			}
+		}
+	}
 
-	return -1;
+	*idx = -1;
+	return TEE_SUCCESS;
+}
+
+/* The token object of UUID @uuid, NULL if none */
+static struct pkcs11_object *find_token_uuid(struct ck_token *token,
+					     const TEE_UUID *uuid)
+{
+	struct pkcs11_object *obj = NULL;
+
+	LIST_FOREACH(obj, &token->object_list, link)
+		if (obj->uuid && !TEE_MemCompare(obj->uuid, uuid,
+						 sizeof(TEE_UUID)))
+			return obj;
+
+	return NULL;
 }
 
 /* UUID for persistent object */
@@ -326,145 +412,122 @@ enum pkcs11_rc create_object_uuid(struct ck_token *token,
 
 	do {
 		TEE_GenerateRandom(obj->uuid, sizeof(TEE_UUID));
-	} while (get_persistent_obj_idx(token, obj->uuid) >= 0);
+	} while (find_token_uuid(token, obj->uuid));
 
 	return PKCS11_CKR_OK;
 }
 
-void destroy_object_uuid(struct ck_token *token __maybe_unused,
+void destroy_object_uuid(struct ck_token *token __unused,
 			 struct pkcs11_object *obj)
 {
-	assert(get_persistent_obj_idx(token, obj->uuid) < 0);
-
 	obj->uuid = NULL;
 }
 
-enum pkcs11_rc get_persistent_objects_list(struct ck_token *token,
-					   TEE_UUID *array, size_t *size)
-{
-	size_t out_size = *size;
-
-	*size = token->db_objs->count * sizeof(TEE_UUID);
-
-	if (out_size < *size)
-		return PKCS11_CKR_BUFFER_TOO_SMALL;
-
-	if (array)
-		TEE_MemMove(array, token->db_objs->uuids, *size);
-
-	return PKCS11_CKR_OK;
-}
-
 enum pkcs11_rc unregister_persistent_object(struct ck_token *token,
-					    TEE_UUID *uuid)
+					    const TEE_UUID *uuid)
 {
 	TEE_ObjectHandle db_hdl = TEE_HANDLE_NULL;
-	struct token_persistent_objs *ptr = NULL;
 	TEE_Result res = TEE_ERROR_GENERIC;
-	int count = 0;
+	TEE_UUID last_uuid = { };
+	uint32_t last = 0;
 	int idx = 0;
 
 	if (!uuid)
 		return PKCS11_CKR_OK;
 
-	idx = get_persistent_obj_idx(token, uuid);
+	res = open_db_file(token, &db_hdl);
+	if (res)
+		return tee2pkcs_error(res);
+
+	res = find_db_uuid(token, db_hdl, uuid, &idx);
+	if (res)
+		goto out;
+
 	if (idx < 0) {
 		DMSG("Cannot unregister an invalid persistent object");
+		TEE_CloseObject(db_hdl);
 		return PKCS11_RV_NOT_FOUND;
 	}
 
-	ptr = TEE_Malloc(sizeof(struct token_persistent_objs) +
-			 ((token->db_objs->count - 1) * sizeof(TEE_UUID)),
-			 TEE_USER_MEM_HINT_NO_FILL_ZERO);
-	if (!ptr)
-		return PKCS11_CKR_DEVICE_MEMORY;
+	last = token->db_obj_count - 1;
+	if ((uint32_t)idx != last) {
+		res = read_db_uuids(db_hdl, last, &last_uuid, 1);
+		if (res)
+			goto out;
 
-	res = open_db_file(token, &db_hdl);
-	if (res)
-		goto out;
+		res = write_db_data(db_hdl, DB_UUID_OFFSET(idx), &last_uuid,
+				    sizeof(last_uuid));
+		if (res)
+			goto out;
+	}
 
-	res = TEE_SeekObjectData(db_hdl, sizeof(struct token_persistent_main),
-				 TEE_DATA_SEEK_SET);
+	res = write_db_count(db_hdl, last);
 	if (res) {
-		DMSG("Failed to read database");
+		/* Put the UUID back, else loading repairs the duplicate */
+		if ((uint32_t)idx != last &&
+		    write_db_data(db_hdl, DB_UUID_OFFSET(idx), uuid,
+				  sizeof(*uuid)))
+			EMSG("Object database left with a duplicate UUID");
 		goto out;
 	}
 
-	TEE_MemMove(ptr, token->db_objs,
-		    sizeof(struct token_persistent_objs) +
-		    idx * sizeof(TEE_UUID));
-
-	ptr->count--;
-	count = ptr->count - idx;
-
-	TEE_MemMove(&ptr->uuids[idx],
-		    &token->db_objs->uuids[idx + 1],
-		    count * sizeof(TEE_UUID));
-
-	res = TEE_WriteObjectData(db_hdl, ptr,
-				  sizeof(struct token_persistent_objs) +
-				  ptr->count * sizeof(TEE_UUID));
-	if (res)
-		DMSG("Failed to update database");
-	TEE_Free(token->db_objs);
-	token->db_objs = ptr;
-	ptr = NULL;
+	token->db_obj_count = last;
 
 out:
+	if (res)
+		DMSG("Failed to update database: %#"PRIx32, res);
 	TEE_CloseObject(db_hdl);
-	TEE_Free(ptr);
+
+	return tee2pkcs_error(res);
+}
+
+/* Empty the object database, for the reinitialization of the token */
+enum pkcs11_rc unregister_all_persistent_objects(struct ck_token *token)
+{
+	TEE_ObjectHandle db_hdl = TEE_HANDLE_NULL;
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	res = open_db_file(token, &db_hdl);
+	if (res)
+		return tee2pkcs_error(res);
+
+	res = write_db_count(db_hdl, 0);
+	if (!res) {
+		token->db_obj_count = 0;
+		/* The UUIDs past the count are unused: drop them */
+		if (TEE_TruncateObjectData(db_hdl, DB_UUID_OFFSET(0)))
+			DMSG("Failed to truncate the database");
+	}
+
+	TEE_CloseObject(db_hdl);
 
 	return tee2pkcs_error(res);
 }
 
 enum pkcs11_rc register_persistent_object(struct ck_token *token,
-					  TEE_UUID *uuid)
+					  const TEE_UUID *uuid)
 {
 	TEE_ObjectHandle db_hdl = TEE_HANDLE_NULL;
 	TEE_Result res = TEE_ERROR_GENERIC;
-	void *ptr = NULL;
-	size_t size = 0;
-	int count = 0;
+	uint32_t count = token->db_obj_count;
 
-	if (get_persistent_obj_idx(token, uuid) >= 0)
+	if (find_token_uuid(token, uuid))
 		TEE_Panic(0);
 
-	count = token->db_objs->count;
-	ptr = TEE_Realloc(token->db_objs,
-			  sizeof(struct token_persistent_objs) +
-			  ((count + 1) * sizeof(TEE_UUID)));
-	if (!ptr)
+	if (count == UINT32_MAX)
 		return PKCS11_CKR_DEVICE_MEMORY;
-
-	token->db_objs = ptr;
-	TEE_MemMove(token->db_objs->uuids + count, uuid, sizeof(TEE_UUID));
-
-	size = sizeof(struct token_persistent_main) +
-	       sizeof(struct token_persistent_objs) +
-	       count * sizeof(TEE_UUID);
 
 	res = open_db_file(token, &db_hdl);
 	if (res)
-		goto out;
+		return tee2pkcs_error(res);
 
-	res = TEE_TruncateObjectData(db_hdl, size + sizeof(TEE_UUID));
-	if (res)
-		goto out;
+	res = write_db_data(db_hdl, DB_UUID_OFFSET(count), uuid,
+			    sizeof(*uuid));
+	if (!res)
+		res = write_db_count(db_hdl, count + 1);
+	if (!res)
+		token->db_obj_count = count + 1;
 
-	res = TEE_SeekObjectData(db_hdl, sizeof(struct token_persistent_main),
-				 TEE_DATA_SEEK_SET);
-	if (res)
-		goto out;
-
-	token->db_objs->count++;
-
-	res = TEE_WriteObjectData(db_hdl, token->db_objs,
-				  sizeof(struct token_persistent_objs) +
-				  token->db_objs->count * sizeof(TEE_UUID));
-	if (res)
-		token->db_objs->count--;
-
-out:
 	TEE_CloseObject(db_hdl);
 
 	return tee2pkcs_error(res);
@@ -662,6 +725,51 @@ out:
 }
 
 /*
+ * Create the token objects of the @count UUIDs of the object database,
+ * without their attributes. A UUID found twice can only be the last one,
+ * left by an unregistration that did not complete: the count is then
+ * written again without it.
+ */
+static void load_persistent_objects(struct ck_token *token,
+				    TEE_ObjectHandle db_hdl, uint32_t count)
+{
+	TEE_UUID uuids[DB_UUID_CHUNK] = { };
+	struct pkcs11_object *obj = NULL;
+	uint32_t first = 0;
+	size_t n = 0;
+	size_t i = 0;
+
+	for (first = 0; first < count; first += n) {
+		n = MIN(count - first, (uint32_t)DB_UUID_CHUNK);
+		if (read_db_uuids(db_hdl, first, uuids, n))
+			TEE_Panic(0);
+
+		for (i = 0; i < n; i++) {
+			if (find_token_uuid(token, uuids + i)) {
+				if (first + i != count - 1)
+					TEE_Panic(0);
+
+				IMSG("PKCS11 token %u: drop duplicate UUID",
+				     get_token_id(token));
+				if (write_db_count(db_hdl, count - 1))
+					TEE_Panic(0);
+				token->db_obj_count = count - 1;
+				return;
+			}
+
+			/* Create an empty object instance */
+			obj = create_token_object(NULL, uuids + i, token);
+			if (!obj)
+				TEE_Panic(0);
+
+			LIST_INSERT_HEAD(&token->object_list, obj, link);
+		}
+	}
+
+	token->db_obj_count = count;
+}
+
+/*
  * Return the token instance, either initialized from reset or initialized
  * from the token persistent state if found.
  */
@@ -670,10 +778,9 @@ struct ck_token *init_persistent_db(unsigned int token_id)
 	struct ck_token *token = get_token(token_id);
 	TEE_Result res = TEE_ERROR_GENERIC;
 	TEE_ObjectHandle db_hdl = TEE_HANDLE_NULL;
-	/* Copy persistent database: main db and object db */
+	/* Copy of the main database; the object database stays in the file */
 	struct token_persistent_main *db_main = NULL;
-	struct token_persistent_objs *db_objs = NULL;
-	void *ptr = NULL;
+	struct token_persistent_objs db_objs = { };
 	void *initial_data = NULL;
 	uint32_t initial_data_size = 0;
 
@@ -684,15 +791,13 @@ struct ck_token *init_persistent_db(unsigned int token_id)
 	LIST_INIT(&token->profile_objects);
 
 	db_main = TEE_Malloc(sizeof(*db_main), TEE_MALLOC_FILL_ZERO);
-	db_objs = TEE_Malloc(sizeof(*db_objs), TEE_MALLOC_FILL_ZERO);
-	if (!db_main || !db_objs)
+	if (!db_main)
 		goto error;
 
 	res = open_db_file(token, &db_hdl);
 
 	if (res == TEE_SUCCESS) {
 		size_t size = 0;
-		size_t idx = 0;
 
 		IMSG("PKCS11 token %u: load db", token_id);
 
@@ -701,36 +806,12 @@ struct ck_token *init_persistent_db(unsigned int token_id)
 		if (res || size != sizeof(*db_main))
 			TEE_Panic(0);
 
-		size = sizeof(*db_objs);
-		res = TEE_ReadObjectData(db_hdl, db_objs, size, &size);
-		if (res || size != sizeof(*db_objs))
+		size = sizeof(db_objs);
+		res = TEE_ReadObjectData(db_hdl, &db_objs, size, &size);
+		if (res || size != sizeof(db_objs))
 			TEE_Panic(0);
 
-		if (db_objs->count > 0) {
-			size += db_objs->count * sizeof(TEE_UUID);
-			ptr = TEE_Realloc(db_objs, size);
-			if (!ptr)
-				goto error;
-
-			db_objs = ptr;
-			size -= sizeof(*db_objs);
-			res = TEE_ReadObjectData(db_hdl, db_objs->uuids, size,
-						 &size);
-			if (res || size != (db_objs->count * sizeof(TEE_UUID)))
-				TEE_Panic(0);
-		}
-
-		for (idx = 0; idx < db_objs->count; idx++) {
-			/* Create an empty object instance */
-			struct pkcs11_object *obj = NULL;
-
-			obj = create_token_object(NULL, &db_objs->uuids[idx],
-						  token);
-			if (!obj)
-				TEE_Panic(0);
-
-			LIST_INSERT_HEAD(&token->object_list, obj, link);
-		}
+		load_persistent_objects(token, db_hdl, db_objs.count);
 
 	} else if (res == TEE_ERROR_ITEM_NOT_FOUND) {
 		char file[PERSISTENT_OBJECT_ID_LEN] = { };
@@ -758,7 +839,7 @@ struct ck_token *init_persistent_db(unsigned int token_id)
 		 * objects will be zeroed out upon creation, there’s no need
 		 * to copy it from db_objs.
 		 */
-		initial_data_size = sizeof(*db_main) + sizeof(*db_objs);
+		initial_data_size = sizeof(*db_main) + sizeof(db_objs);
 		initial_data = TEE_Malloc(initial_data_size,
 					  TEE_MALLOC_FILL_ZERO);
 		if (!initial_data) {
@@ -785,14 +866,12 @@ struct ck_token *init_persistent_db(unsigned int token_id)
 	}
 
 	token->db_main = db_main;
-	token->db_objs = db_objs;
 	TEE_CloseObject(db_hdl);
 
 	return token;
 
 error:
 	TEE_Free(db_main);
-	TEE_Free(db_objs);
 	if (db_hdl != TEE_HANDLE_NULL)
 		TEE_CloseObject(db_hdl);
 
