@@ -14,6 +14,7 @@
 #include "object_index.h"
 #include "pkcs11_attributes.h"
 #include "pkcs11_token.h"
+#include "slab.h"
 
 /*
  * CKA_ID and CKA_LABEL are kept in full up to this length, longer values
@@ -138,7 +139,7 @@ size_t object_index_min_size(void)
 
 void object_index_free(struct pkcs11_object *obj)
 {
-	TEE_Free(obj->index);
+	slab_free(obj->index);
 	obj->index = NULL;
 }
 
@@ -175,7 +176,7 @@ void object_index_update(struct pkcs11_object *obj)
 		inline_size += slot_inline_size(n, size[n]);
 	}
 
-	idx = TEE_Malloc(sizeof(*idx) + inline_size, TEE_MALLOC_FILL_ZERO);
+	idx = slab_alloc(sizeof(*idx) + inline_size);
 	if (!idx)
 		return;
 

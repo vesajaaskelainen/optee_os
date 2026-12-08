@@ -24,4 +24,5 @@ srcs-y += processing_symm.c
 srcs-y += processing_montgomery.c
 srcs-y += sanitize_object.c
 srcs-y += serializer.c
+srcs-y += slab.c
 srcs-y += token_capabilities.c
