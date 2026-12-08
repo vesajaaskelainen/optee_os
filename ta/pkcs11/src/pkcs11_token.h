@@ -263,6 +263,16 @@ verify_identity_auth(struct ck_token *token __unused,
 }
 #endif /* CFG_PKCS11_TA_AUTH_TEE_IDENTITY */
 
+/*
+ * check_token_object_room() - Whether the token can store one more object
+ *
+ * The metadata of the stored objects (bookkeeping and search index) stays
+ * in the heap; it may take the heap but CFG_PKCS11_TA_HEAP_RESERVE, kept
+ * for the operations. Return PKCS11_CKR_OK if the estimate leaves room for
+ * one more object, else PKCS11_CKR_DEVICE_MEMORY.
+ */
+enum pkcs11_rc check_token_object_room(struct ck_token *token);
+
 /* Token persistent objects */
 enum pkcs11_rc create_object_uuid(struct ck_token *token,
 				  struct pkcs11_object *obj);

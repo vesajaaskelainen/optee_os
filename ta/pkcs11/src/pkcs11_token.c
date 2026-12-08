@@ -434,6 +434,20 @@ static void get_object_stats(struct ck_token *token,
 		st->objects_left = 0;
 }
 
+enum pkcs11_rc check_token_object_room(struct ck_token *token)
+{
+	struct pkcs11_token_stats st = { };
+
+	get_object_stats(token, &st);
+	if (!st.objects_left) {
+		DMSG("Token object metadata at its budget: %"PRIu32" B",
+		     st.metadata_size);
+		return PKCS11_CKR_DEVICE_MEMORY;
+	}
+
+	return PKCS11_CKR_OK;
+}
+
 enum pkcs11_rc entry_ck_token_stats(uint32_t ptypes, TEE_Param *params)
 {
 	const uint32_t exp_pt = TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_INOUT,

@@ -35,6 +35,8 @@ CFG_PKCS11_TA_OBJ_CACHE_SIZE ?= (64 * 1024)
 # metadata of the objects stored (bookkeeping and search index, about
 # 0.3 kB per object), which C_GetTokenInfo() reports as the free and total
 # memory of the token, and PKCS11_CMD_TOKEN_STATS as the objects left.
+# Creating a token object fails with CKR_DEVICE_MEMORY when no room is
+# left, so that a full token keeps the reserve for its operations.
 CFG_PKCS11_TA_HEAP_RESERVE ?= (48 * 1024)
 
 # Number of token objects whose TEE key object the TA keeps for later
