@@ -20,6 +20,7 @@
 #include "pkcs11_token.h"
 #include "sanitize_object.h"
 #include "serializer.h"
+#include "slab.h"
 
 /*
  * Temporary list used to register allocated struct pkcs11_object instances
@@ -122,7 +123,7 @@ static void cleanup_volatile_obj_ref(struct pkcs11_object *obj)
 
 	object_index_free(obj);
 	object_attrs_free(obj->attributes);
-	TEE_Free(obj);
+	slab_free(obj);
 }
 
 /* Release resources of a persistent object including volatile resources */
@@ -201,7 +202,7 @@ static struct pkcs11_object *create_obj_instance(struct obj_attrs *head,
 {
 	struct pkcs11_object *obj = NULL;
 
-	obj = TEE_Malloc(sizeof(struct pkcs11_object), TEE_MALLOC_FILL_ZERO);
+	obj = slab_alloc(sizeof(struct pkcs11_object));
 	if (!obj)
 		return NULL;
 

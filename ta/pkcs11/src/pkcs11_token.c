@@ -25,6 +25,7 @@
 #include "pkcs11_token.h"
 #include "processing.h"
 #include "serializer.h"
+#include "slab.h"
 #include "token_capabilities.h"
 
 /* Number of tokens implemented by the TA. Token ID is the token index */
@@ -363,12 +364,6 @@ enum pkcs11_rc entry_ck_slot_info(uint32_t ptypes, TEE_Param *params)
 	return PKCS11_CKR_OK;
 }
 
-/*
- * Heap the estimates count per allocation, beyond its size: the allocator
- * header and the rounding of the size
- */
-#define ALLOC_OVERHEAD		16
-
 static_assert(CFG_PKCS11_TA_HEAP_RESERVE < CFG_PKCS11_TA_HEAP_SIZE);
 
 /* Room in the TA heap for the metadata of the objects stored */
@@ -378,16 +373,14 @@ static_assert(CFG_PKCS11_TA_HEAP_RESERVE < CFG_PKCS11_TA_HEAP_SIZE);
 /*
  * Set the object and memory fields of @st: the objects stored in all
  * tokens and in @token, and an estimate of the heap their metadata takes,
- * from the allocations the TA makes for each: the object and its search
- * index. An object without index
- * yet (not loaded since the TA started) counts as an indexed one on
- * average.
+ * from the slab records the TA keeps for each: the object and its search
+ * index. An object without index yet (not loaded since the TA started)
+ * counts as an indexed one on average.
  */
 static void get_object_stats(struct ck_token *token,
 			     struct pkcs11_token_stats *st)
 {
-	const size_t object_size = sizeof(struct pkcs11_object) +
-				   ALLOC_OVERHEAD;
+	const size_t object_size = slab_cost(sizeof(struct pkcs11_object));
 	struct pkcs11_object *obj = NULL;
 	size_t indexes_size = 0;
 	size_t index_avg = 0;
@@ -411,7 +404,7 @@ static void get_object_stats(struct ck_token *token,
 			idx_size = object_index_size(obj);
 			if (idx_size) {
 				st->objects_indexed++;
-				indexes_size += idx_size + ALLOC_OVERHEAD;
+				indexes_size += slab_cost(idx_size);
 			}
 		}
 	}
@@ -419,7 +412,7 @@ static void get_object_stats(struct ck_token *token,
 	if (st->objects_indexed)
 		index_avg = indexes_size / st->objects_indexed;
 	else
-		index_avg = object_index_min_size() + ALLOC_OVERHEAD;
+		index_avg = slab_cost(object_index_min_size());
 
 	metadata = st->objects * object_size + indexes_size +
 		   (st->objects - st->objects_indexed) * index_avg;
