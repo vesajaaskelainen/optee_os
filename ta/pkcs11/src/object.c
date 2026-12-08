@@ -403,6 +403,12 @@ enum pkcs11_rc create_object(void *sess, struct obj_attrs **attrs,
 	trace_attributes("[create]", head, 0);
 #endif
 
+	if (get_bool(head, PKCS11_CKA_TOKEN)) {
+		rc = check_token_object_room(get_session_token(session));
+		if (rc)
+			return rc;
+	}
+
 	/*
 	 * We do not check the key attributes. At this point, key attributes
 	 * are expected consistent and reliable.
