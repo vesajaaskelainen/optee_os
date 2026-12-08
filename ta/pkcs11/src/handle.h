@@ -15,15 +15,16 @@ struct handle_db_entry {
 	void *ptr;
 };
 
+struct handle_db_chunk;
+
 /*
- * @entries: allocated handles, a NULL ptr marks a free entry
- * @max_entries: size of @entries
+ * @chunks: list of fixed-size blocks of entries, a NULL ptr marks a free
+ *	    entry; a chunk is freed once it has no entry in use
  * @next_handle: the next handle number to try
  * @wrapped: true once @next_handle wrapped around: numbers can be in use
  */
 struct handle_db {
-	struct handle_db_entry *entries;
-	uint32_t max_entries;
+	struct handle_db_chunk *chunks;
 	uint32_t next_handle;
 	bool wrapped;
 };
