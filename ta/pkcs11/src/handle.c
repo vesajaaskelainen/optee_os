@@ -9,12 +9,18 @@
 #include "handle.h"
 
 /*
- * Define the initial capacity of the database. It should be a low number
- * multiple of 2 since some databases a likely to only use a few handles.
- * Since the algorithm is to doubles up when growing it shouldn't cause a
- * noticeable overhead on large databases.
+ * The entries are kept in chunks of a fixed size rather than in one
+ * array: a client with many objects needs no large heap block, which a
+ * heap holding many small objects may not have even with much memory
+ * free.
  */
-#define HANDLE_DB_INITIAL_MAX_ENTRIES	4
+#define HANDLE_DB_CHUNK_ENTRIES	16
+
+struct handle_db_chunk {
+	struct handle_db_chunk *next;
+	uint32_t used;
+	struct handle_db_entry entries[HANDLE_DB_CHUNK_ENTRIES];
+};
 
 void handle_db_init(struct handle_db *db)
 {
@@ -24,24 +30,38 @@ void handle_db_init(struct handle_db *db)
 
 void handle_db_destroy(struct handle_db *db)
 {
+	struct handle_db_chunk *chunk = NULL;
+
 	if (db) {
-		TEE_Free(db->entries);
-		db->entries = NULL;
-		db->max_entries = 0;
+		while (db->chunks) {
+			chunk = db->chunks;
+			db->chunks = chunk->next;
+			TEE_Free(chunk);
+		}
 	}
 }
 
+/* Entry of @handle, and the chunk holding it if @chunk is not NULL */
 static struct handle_db_entry *find_entry(struct handle_db *db,
-					  uint32_t handle)
+					  uint32_t handle,
+					  struct handle_db_chunk **chunk)
 {
+	struct handle_db_chunk *c = NULL;
 	uint32_t n = 0;
 
 	if (!db || !handle)
 		return NULL;
 
-	for (n = 0; n < db->max_entries; n++)
-		if (db->entries[n].ptr && db->entries[n].handle == handle)
-			return db->entries + n;
+	for (c = db->chunks; c; c = c->next) {
+		for (n = 0; n < HANDLE_DB_CHUNK_ENTRIES; n++) {
+			if (c->entries[n].ptr &&
+			    c->entries[n].handle == handle) {
+				if (chunk)
+					*chunk = c;
+				return c->entries + n;
+			}
+		}
+	}
 
 	return NULL;
 }
@@ -55,7 +75,7 @@ static uint32_t next_free_handle(struct handle_db *db)
 {
 	uint32_t handle = db->next_handle ? db->next_handle : 1;
 
-	while (db->wrapped && find_entry(db, handle))
+	while (db->wrapped && find_entry(db, handle, NULL))
 		handle = handle == UINT32_MAX ? 1 : handle + 1;
 
 	if (handle == UINT32_MAX) {
@@ -71,53 +91,51 @@ static uint32_t next_free_handle(struct handle_db *db)
 uint32_t handle_get(struct handle_db *db, void *ptr)
 {
 	struct handle_db_entry *entry = NULL;
-	uint32_t new_max_entries = 0;
-	void *p = NULL;
+	struct handle_db_chunk *chunk = NULL;
 	uint32_t n = 0;
 
 	if (!db || !ptr)
 		return 0;
 
 	/* Try to find an empty location */
-	for (n = 0; n < db->max_entries; n++) {
-		if (!db->entries[n].ptr) {
-			entry = db->entries + n;
-			break;
+	for (chunk = db->chunks; chunk; chunk = chunk->next) {
+		if (chunk->used == HANDLE_DB_CHUNK_ENTRIES)
+			continue;
+		for (n = 0; n < HANDLE_DB_CHUNK_ENTRIES; n++) {
+			if (!chunk->entries[n].ptr) {
+				entry = chunk->entries + n;
+				break;
+			}
 		}
+		if (entry)
+			break;
 	}
 
 	if (!entry) {
-		/* No location available, grow the entries array */
-		if (db->max_entries)
-			new_max_entries = db->max_entries * 2;
-		else
-			new_max_entries = HANDLE_DB_INITIAL_MAX_ENTRIES;
-
-		p = TEE_Realloc(db->entries,
-				new_max_entries * sizeof(*db->entries));
-		if (!p)
+		/* No location available, add a chunk */
+		chunk = TEE_Malloc(sizeof(*chunk), TEE_MALLOC_FILL_ZERO);
+		if (!chunk)
 			return 0;
-		db->entries = p;
-		TEE_MemFill(db->entries + db->max_entries, 0,
-			    (new_max_entries - db->max_entries) *
-			    sizeof(*db->entries));
-
-		/* n stopped at the former size: an empty location */
-		entry = db->entries + n;
-		db->max_entries = new_max_entries;
+		chunk->next = db->chunks;
+		db->chunks = chunk;
+		entry = chunk->entries;
 	}
 
 	entry->handle = next_free_handle(db);
 	entry->ptr = ptr;
+	chunk->used++;
 
 	return entry->handle;
 }
 
 void *handle_put(struct handle_db *db, uint32_t handle)
 {
-	struct handle_db_entry *entry = find_entry(db, handle);
+	struct handle_db_chunk *chunk = NULL;
+	struct handle_db_chunk **prev = NULL;
+	struct handle_db_entry *entry = NULL;
 	void *p = NULL;
 
+	entry = find_entry(db, handle, &chunk);
 	if (!entry)
 		return NULL;
 
@@ -125,12 +143,20 @@ void *handle_put(struct handle_db *db, uint32_t handle)
 	entry->ptr = NULL;
 	entry->handle = 0;
 
+	chunk->used--;
+	if (!chunk->used) {
+		for (prev = &db->chunks; *prev != chunk; prev = &(*prev)->next)
+			;
+		*prev = chunk->next;
+		TEE_Free(chunk);
+	}
+
 	return p;
 }
 
 void *handle_lookup(struct handle_db *db, uint32_t handle)
 {
-	struct handle_db_entry *entry = find_entry(db, handle);
+	struct handle_db_entry *entry = find_entry(db, handle, NULL);
 
 	if (!entry)
 		return NULL;
@@ -140,12 +166,14 @@ void *handle_lookup(struct handle_db *db, uint32_t handle)
 
 uint32_t handle_lookup_handle(struct handle_db *db, void *ptr)
 {
+	struct handle_db_chunk *chunk = NULL;
 	uint32_t n = 0;
 
 	if (db && ptr) {
-		for (n = 0; n < db->max_entries; n++)
-			if (db->entries[n].ptr == ptr)
-				return db->entries[n].handle;
+		for (chunk = db->chunks; chunk; chunk = chunk->next)
+			for (n = 0; n < HANDLE_DB_CHUNK_ENTRIES; n++)
+				if (chunk->entries[n].ptr == ptr)
+					return chunk->entries[n].handle;
 	}
 
 	return 0;
