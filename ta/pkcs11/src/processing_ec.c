@@ -1043,7 +1043,9 @@ enum pkcs11_rc generate_ec_keys(struct pkcs11_attribute_head *proc_params,
 		goto out;
 	}
 
+	TEE_MaskPanics(true);
 	res = TEE_GenerateKey(tee_obj, tee_size, tee_key_attr, 1);
+	TEE_MaskPanics(false);
 	if (res) {
 		rc = tee2pkcs_error(res);
 		goto out;
@@ -1186,7 +1188,9 @@ enum pkcs11_rc generate_eddsa_keys(struct pkcs11_attribute_head *proc_params,
 		goto out;
 	}
 
+	TEE_MaskPanics(true);
 	res = TEE_GenerateKey(tee_obj, tee_size, NULL, 0);
+	TEE_MaskPanics(false);
 	if (res) {
 		rc = tee2pkcs_error(res);
 		goto out;

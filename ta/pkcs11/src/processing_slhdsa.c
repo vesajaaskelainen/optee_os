@@ -157,7 +157,9 @@ enum pkcs11_rc slhdsa_check_imported_attrs(struct obj_attrs *attrs)
 	if (res)
 		return tee2pkcs_error(res);
 
+	TEE_MaskPanics(true);
 	res = TEE_PopulateTransientObject(tee_obj, tee_attrs, count);
+	TEE_MaskPanics(false);
 	TEE_FreeTransientObject(tee_obj);
 	if (res == TEE_ERROR_BAD_PARAMETERS)
 		return PKCS11_CKR_ATTRIBUTE_VALUE_INVALID;
@@ -246,9 +248,12 @@ enum pkcs11_rc generate_slhdsa_keys(struct pkcs11_attribute_head *proc_params,
 	TEE_InitValueAttribute(&tee_params[1], TEE_ATTR_OPTIMIZATION,
 			       slhdsa_optimization(idx), 0);
 	res = TEE_RestrictObjectUsage1(tee_obj, TEE_USAGE_EXTRACTABLE);
-	if (!res)
+	if (!res) {
+		TEE_MaskPanics(true);
 		res = TEE_GenerateKey(tee_obj, n * 8, tee_params,
 				      ARRAY_SIZE(tee_params));
+		TEE_MaskPanics(false);
+	}
 	if (res) {
 		rc = tee2pkcs_error(res);
 		goto out;

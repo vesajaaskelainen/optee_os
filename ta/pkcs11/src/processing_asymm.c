@@ -502,8 +502,10 @@ static enum pkcs11_rc load_tee_key(struct pkcs11_session *session,
 		return tee2pkcs_error(res);
 	}
 
+	TEE_MaskPanics(true);
 	res = TEE_PopulateTransientObject(obj->key_handle,
 					  tee_attrs, tee_attrs_count);
+	TEE_MaskPanics(false);
 
 	TEE_Free(tee_attrs);
 
@@ -1360,21 +1362,25 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 			break;
 
 		case PKCS11_FUNCTION_SIGN:
+			TEE_MaskPanics(true);
 			res = TEE_AsymmetricSignDigest(proc->tee_op_handle,
 						       tee_attrs,
 						       tee_attrs_count,
 						       in_buf, in_size,
 						       out_buf, &out_size);
+			TEE_MaskPanics(false);
 			output_data = true;
 			rc = tee2pkcs_error(res);
 			break;
 
 		case PKCS11_FUNCTION_VERIFY:
+			TEE_MaskPanics(true);
 			res = TEE_AsymmetricVerifyDigest(proc->tee_op_handle,
 							 tee_attrs,
 							 tee_attrs_count,
 							 in_buf, in_size,
 							 in2_buf, in2_size);
+			TEE_MaskPanics(false);
 			rc = tee2pkcs_error(res);
 			break;
 
@@ -1432,21 +1438,25 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
 		/* For operations having hash operation use calculated hash */
 		switch (function) {
 		case PKCS11_FUNCTION_SIGN:
+			TEE_MaskPanics(true);
 			res = TEE_AsymmetricSignDigest(proc->tee_op_handle,
 						       tee_attrs,
 						       tee_attrs_count,
 						       hash_buf, hash_size,
 						       out_buf, &out_size);
+			TEE_MaskPanics(false);
 			output_data = true;
 			rc = tee2pkcs_error(res);
 			break;
 
 		case PKCS11_FUNCTION_VERIFY:
+			TEE_MaskPanics(true);
 			res = TEE_AsymmetricVerifyDigest(proc->tee_op_handle,
 							 tee_attrs,
 							 tee_attrs_count,
 							 hash_buf, hash_size,
 							 in2_buf, in2_size);
+			TEE_MaskPanics(false);
 			rc = tee2pkcs_error(res);
 			break;
 

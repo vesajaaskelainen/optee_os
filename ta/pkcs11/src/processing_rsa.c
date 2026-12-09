@@ -825,7 +825,9 @@ enum pkcs11_rc generate_rsa_keys(struct pkcs11_attribute_head *proc_params,
 		goto out;
 	}
 
+	TEE_MaskPanics(true);
 	res = TEE_GenerateKey(tee_obj, modulus_bits, tee_attrs, tee_count);
+	TEE_MaskPanics(false);
 	if (res) {
 		DMSG("TEE_GenerateKey failed %#"PRIx32, res);
 
