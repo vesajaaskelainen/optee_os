@@ -5619,9 +5619,17 @@ static TEE_Result get_pbkdf2_params(const TEE_Attribute *params,
 			if (!(found & SALT)) {
 				TEE_Result res = TEE_SUCCESS;
 
+				/*
+				 * In the heap, not in the bounce buffer of
+				 * the call: a salt may be longer than it
+				 */
 				*salt_len = p->content.ref.length;
-				res = bb_memdup_user(p->content.ref.buffer,
-						     *salt_len, salt);
+				*salt = malloc(MAX(*salt_len, 1U));
+				if (!*salt)
+					return TEE_ERROR_OUT_OF_MEMORY;
+				res = copy_from_user(*salt,
+						     p->content.ref.buffer,
+						     *salt_len);
 				if (res)
 					return res;
 
@@ -6083,7 +6091,7 @@ ecdh_out:
 #endif
 #if defined(CFG_CRYPTO_PBKDF2)
 	else if (TEE_ALG_GET_MAIN_ALG(cs->algo) == TEE_MAIN_ALGO_PBKDF2) {
-		void *salt;
+		void *salt = NULL;
 		size_t salt_len, iteration_count, derived_key_len;
 		uint32_t hash_id = TEE_ALG_GET_DIGEST_HASH(cs->algo);
 		struct tee_cryp_obj_secret *ss = ko->attr;
@@ -6091,23 +6099,21 @@ ecdh_out:
 
 		res = get_pbkdf2_params(params, param_count, &salt, &salt_len,
 					&derived_key_len, &iteration_count);
+		/* Requested size must fit into the output object's buffer */
+		if (res == TEE_SUCCESS && derived_key_len > sk->alloc_size)
+			res = TEE_ERROR_BAD_PARAMETERS;
+		if (res == TEE_SUCCESS)
+			res = tee_cryp_pbkdf2(hash_id, password, ss->key_size,
+					      salt, salt_len, iteration_count,
+					      (uint8_t *)(sk + 1),
+					      derived_key_len);
+		free(salt);
 		if (res != TEE_SUCCESS)
 			goto out;
 
-		/* Requested size must fit into the output object's buffer */
-		if (derived_key_len > sk->alloc_size) {
-			res = TEE_ERROR_BAD_PARAMETERS;
-			goto out;
-		}
-
-		res = tee_cryp_pbkdf2(hash_id, password, ss->key_size, salt,
-				      salt_len, iteration_count,
-				      (uint8_t *)(sk + 1), derived_key_len);
-		if (res == TEE_SUCCESS) {
-			sk->key_size = derived_key_len;
-			so->info.handleFlags |= TEE_HANDLE_FLAG_INITIALIZED;
-			set_attribute(so, type_props, TEE_ATTR_SECRET_VALUE);
-		}
+		sk->key_size = derived_key_len;
+		so->info.handleFlags |= TEE_HANDLE_FLAG_INITIALIZED;
+		set_attribute(so, type_props, TEE_ATTR_SECRET_VALUE);
 	}
 #endif
 #if defined(CFG_CRYPTO_SM2_KEP)
