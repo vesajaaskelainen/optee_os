@@ -124,6 +124,26 @@ static bool algo_is_valid(uint32_t curve, uint32_t algo)
 }
 
 /*
+ * A curve the drivers are not given, such as the Brainpool curves and
+ * secp256k1: the software implementation takes all its operations
+ */
+static bool curve_in_software(uint32_t curve)
+{
+	return !get_ecc_key_size_bits(curve);
+}
+
+/*
+ * An ECDSA algorithm on a curve other than the one its identifier was
+ * given for in GP v1.1, or on a curve no identifier was given for: the
+ * drivers do not take it, the software implementation does.
+ */
+static bool ecdsa_in_software(uint32_t curve, uint32_t algo)
+{
+	return TEE_ALG_GET_MAIN_ALG(algo) == TEE_MAIN_ALGO_ECDSA &&
+	       !algo_is_valid(curve, algo);
+}
+
+/*
  * Free an ECC public key
  *
  * @key   Public Key
@@ -157,7 +177,8 @@ static TEE_Result ecc_validate_public_key(struct ecc_public_key *key)
 	}
 
 	driver_impl = drvcrypt_get_ops(CRYPTO_ECC);
-	if (driver_impl && driver_impl->validate_publickey) {
+	if (driver_impl && driver_impl->validate_publickey &&
+	    !curve_in_software(key->curve)) {
 		CRYPTO_TRACE("ECC Public Key validate");
 		return driver_impl->validate_publickey(key);
 	}
@@ -178,7 +199,7 @@ static TEE_Result ecc_validate_public_key(struct ecc_public_key *key)
  * @size_bits  Key size in bits
  */
 static TEE_Result ecc_generate_keypair(struct ecc_keypair *key,
-				       size_t size_bits __maybe_unused)
+				       size_t size_bits)
 {
 	TEE_Result ret = TEE_ERROR_NOT_IMPLEMENTED;
 	struct drvcrypt_ecc *ecc = NULL;
@@ -188,6 +209,15 @@ static TEE_Result ecc_generate_keypair(struct ecc_keypair *key,
 	if (!key) {
 		CRYPTO_TRACE("Parameters error key is NULL");
 		return TEE_ERROR_BAD_PARAMETERS;
+	}
+
+	if (curve_in_software(key->curve)) {
+		const struct crypto_ecc_keypair_ops *ops =
+			crypto_asym_get_ecc_keypair_ops(TEE_TYPE_ECDSA_KEYPAIR);
+
+		if (!ops || !ops->generate)
+			return TEE_ERROR_NOT_SUPPORTED;
+		return ops->generate(key, size_bits);
 	}
 
 	key_size_bits = get_ecc_key_size_bits(key->curve);
@@ -225,6 +255,15 @@ static TEE_Result ecc_sign(uint32_t algo, struct ecc_keypair *key,
 	if (!key || !msg || !sig_len) {
 		CRYPTO_TRACE("Input parameters reference error");
 		return ret;
+	}
+
+	if (ecdsa_in_software(key->curve, algo)) {
+		const struct crypto_ecc_keypair_ops *ops =
+			crypto_asym_get_ecc_keypair_ops(TEE_TYPE_ECDSA_KEYPAIR);
+
+		if (!ops || !ops->sign)
+			return TEE_ERROR_NOT_SUPPORTED;
+		return ops->sign(algo, key, msg, msg_len, sig, sig_len);
 	}
 
 	if (!algo_is_valid(key->curve, algo))
@@ -299,6 +338,15 @@ static TEE_Result ecc_verify(uint32_t algo, struct ecc_public_key *key,
 		return ret;
 	}
 
+	if (ecdsa_in_software(key->curve, algo)) {
+		const struct crypto_ecc_public_ops *ops =
+			crypto_asym_get_ecc_public_ops(TEE_TYPE_ECDSA_PUBLIC_KEY);
+
+		if (!ops || !ops->verify)
+			return TEE_ERROR_NOT_SUPPORTED;
+		return ops->verify(algo, key, msg, msg_len, sig, sig_len);
+	}
+
 	if (!algo_is_valid(key->curve, algo))
 		return ret;
 
@@ -361,6 +409,16 @@ static TEE_Result ecc_shared_secret(struct ecc_keypair *private_key,
 		CRYPTO_TRACE("Private Key curve (%d) != Public Key curve (%d)",
 			     private_key->curve, public_key->curve);
 		return ret;
+	}
+
+	if (curve_in_software(private_key->curve)) {
+		const struct crypto_ecc_keypair_ops *ops =
+			crypto_asym_get_ecc_keypair_ops(TEE_TYPE_ECDH_KEYPAIR);
+
+		if (!ops || !ops->shared_secret)
+			return TEE_ERROR_NOT_SUPPORTED;
+		return ops->shared_secret(private_key, public_key, secret,
+					  secret_len);
 	}
 
 	size_bytes = get_ecc_key_size_bytes(public_key->curve);
