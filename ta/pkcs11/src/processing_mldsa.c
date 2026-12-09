@@ -86,7 +86,7 @@ static enum pkcs11_rc mldsa_check_private_key(struct obj_attrs *attrs,
 	if (res)
 		return tee2pkcs_error(res);
 
-	res = TEE_PopulateTransientObject(tee_obj, tee_attrs, n);
+	res = TEE_MASKED(TEE_PopulateTransientObject(tee_obj, tee_attrs, n));
 	TEE_FreeTransientObject(tee_obj);
 	if (res == TEE_ERROR_BAD_PARAMETERS)
 		return PKCS11_CKR_ATTRIBUTE_VALUE_INVALID;
@@ -234,8 +234,8 @@ enum pkcs11_rc generate_mldsa_keys(struct pkcs11_attribute_head *proc_params,
 
 	res = TEE_RestrictObjectUsage1(tee_obj, TEE_USAGE_EXTRACTABLE);
 	if (!res)
-		res = TEE_GenerateKey(tee_obj, mldsa_sets[idx].tee_size, NULL,
-				      0);
+		res = TEE_MASKED(TEE_GenerateKey(
+				tee_obj, mldsa_sets[idx].tee_size, NULL, 0));
 	if (res) {
 		rc = tee2pkcs_error(res);
 		goto out;
@@ -351,7 +351,8 @@ static enum pkcs11_rc mldsa_get_tr(struct pkcs11_object *obj, int idx,
 	res = TEE_AllocateTransientObject(TEE_TYPE_MLDSA_KEYPAIR,
 					  mldsa_sets[idx].tee_size, &key);
 	if (!res)
-		res = TEE_PopulateTransientObject(key, tee_attrs, tee_count);
+		res = TEE_MASKED(TEE_PopulateTransientObject(
+				key, tee_attrs, tee_count));
 	if (!res)
 		res = TEE_GetObjectBufferAttribute(key,
 						   TEE_ATTR_MLDSA_PUBLIC_VALUE,

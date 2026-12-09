@@ -10,6 +10,21 @@
 #include <pkcs11_ta.h>
 #include <tee_internal_api.h>
 
+/*
+ * Run TEE Internal Core API call @call with panics masked: the core out of
+ * memory, or a key the TEE refuses, is returned, not a panic of the TA,
+ * which ends the sessions of all clients
+ */
+#define TEE_MASKED(call) \
+	({ \
+		TEE_Result __masked_res = TEE_SUCCESS; \
+		\
+		TEE_MaskPanics(true); \
+		__masked_res = (call); \
+		TEE_MaskPanics(false); \
+		__masked_res; \
+	})
+
 struct pkcs11_client;
 struct pkcs11_session;
 struct pkcs11_object;

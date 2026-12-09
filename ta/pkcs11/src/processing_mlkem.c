@@ -96,7 +96,7 @@ static enum pkcs11_rc mlkem_check_private_key(struct obj_attrs *attrs,
 	if (res)
 		return tee2pkcs_error(res);
 
-	res = TEE_PopulateTransientObject(tee_obj, tee_attrs, n);
+	res = TEE_MASKED(TEE_PopulateTransientObject(tee_obj, tee_attrs, n));
 	TEE_FreeTransientObject(tee_obj);
 	if (res == TEE_ERROR_BAD_PARAMETERS)
 		return PKCS11_CKR_ATTRIBUTE_VALUE_INVALID;
@@ -124,7 +124,7 @@ static enum pkcs11_rc mlkem_check_public_key(struct obj_attrs *attrs,
 	if (res)
 		return tee2pkcs_error(res);
 
-	res = TEE_PopulateTransientObject(tee_obj, &tee_attr, 1);
+	res = TEE_MASKED(TEE_PopulateTransientObject(tee_obj, &tee_attr, 1));
 	TEE_FreeTransientObject(tee_obj);
 	if (res == TEE_ERROR_BAD_PARAMETERS)
 		return PKCS11_CKR_ATTRIBUTE_VALUE_INVALID;
@@ -270,8 +270,8 @@ enum pkcs11_rc generate_mlkem_keys(struct pkcs11_attribute_head *proc_params,
 
 	res = TEE_RestrictObjectUsage1(tee_obj, TEE_USAGE_EXTRACTABLE);
 	if (!res)
-		res = TEE_GenerateKey(tee_obj, mlkem_sets[idx].tee_size, NULL,
-				      0);
+		res = TEE_MASKED(TEE_GenerateKey(
+				tee_obj, mlkem_sets[idx].tee_size, NULL, 0));
 	if (res) {
 		rc = tee2pkcs_error(res);
 		goto out;
@@ -331,13 +331,13 @@ enum pkcs11_rc mlkem_kem(struct pkcs11_session *session, enum processing_func
 		return tee2pkcs_error(res);
 
 	if (function == PKCS11_FUNCTION_ENCAPSULATE)
-		res = TEE_EncapsulateKey(proc->tee_op_handle,
-					 PKCS11_MLKEM_SS_LEN * 8, NULL, 0, out,
-					 out_size, ss_obj);
+		res = TEE_MASKED(TEE_EncapsulateKey(
+				proc->tee_op_handle, PKCS11_MLKEM_SS_LEN * 8,
+				NULL, 0, out, out_size, ss_obj));
 	else
-		res = TEE_DecapsulateKey(proc->tee_op_handle,
-					 PKCS11_MLKEM_SS_LEN * 8, NULL, 0, in,
-					 in_size, ss_obj);
+		res = TEE_MASKED(TEE_DecapsulateKey(
+				proc->tee_op_handle, PKCS11_MLKEM_SS_LEN * 8,
+				NULL, 0, in, in_size, ss_obj));
 	if (!res)
 		res = TEE_GetObjectBufferAttribute(ss_obj,
 						   TEE_ATTR_SECRET_VALUE, ss,
