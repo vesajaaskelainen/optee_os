@@ -73,6 +73,15 @@ enum pkcs11_rc create_object(void *session, struct obj_attrs **attributes,
 
 enum pkcs11_rc set_unique_id(struct obj_attrs **head);
 
+/*
+ * The CKA_UNIQUE_ID of an object stored without one: the version 5 UUID of
+ * its storage UUID @uuid. It is the same at each load and needs no write,
+ * so a token of an older TA opens on storage that cannot be written, and
+ * is used by the older TA again unchanged.
+ */
+enum pkcs11_rc set_stored_unique_id(struct obj_attrs **head,
+				    const TEE_UUID *uuid);
+
 enum pkcs11_rc create_profile_objects(struct ck_token *token);
 
 void cleanup_persistent_object(struct pkcs11_object *obj,

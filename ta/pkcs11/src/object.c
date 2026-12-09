@@ -287,15 +287,11 @@ static const uint8_t builtin_object_ns[16] = {
  * the object class and an identifier of the object within its class (the
  * CKA_PROFILE_ID of a profile object), each as a big-endian 32-bit value.
  */
-static enum pkcs11_rc set_stable_unique_id(struct obj_attrs **head,
-					   struct ck_token *token,
-					   uint32_t class, uint32_t id)
+/* A version 5 (SHA-1) UUID of @name in namespace @ns as CKA_UNIQUE_ID */
+static enum pkcs11_rc set_name_unique_id(struct obj_attrs **head,
+					 const uint8_t ns[16],
+					 const void *name, size_t name_len)
 {
-	uint32_t name_val[3] = {
-		TEE_U32_TO_BIG_ENDIAN(get_token_id(token)),
-		TEE_U32_TO_BIG_ENDIAN(class),
-		TEE_U32_TO_BIG_ENDIAN(id),
-	};
 	TEE_OperationHandle op = TEE_HANDLE_NULL;
 	uint8_t digest[TEE_SHA1_HASH_SIZE] = { };
 	size_t digest_len = sizeof(digest);
@@ -305,14 +301,53 @@ static enum pkcs11_rc set_stable_unique_id(struct obj_attrs **head,
 	if (res)
 		return tee2pkcs_error(res);
 
-	TEE_DigestUpdate(op, builtin_object_ns, sizeof(builtin_object_ns));
-	res = TEE_DigestDoFinal(op, name_val, sizeof(name_val), digest,
-				&digest_len);
+	TEE_DigestUpdate(op, ns, 16);
+	res = TEE_DigestDoFinal(op, name, name_len, digest, &digest_len);
 	TEE_FreeOperation(op);
 	if (res)
 		return tee2pkcs_error(res);
 
 	return set_uuid_attribute(head, digest, 5);
+}
+
+static enum pkcs11_rc set_stable_unique_id(struct obj_attrs **head,
+					   struct ck_token *token,
+					   uint32_t class, uint32_t id)
+{
+	uint32_t name_val[3] = {
+		TEE_U32_TO_BIG_ENDIAN(get_token_id(token)),
+		TEE_U32_TO_BIG_ENDIAN(class),
+		TEE_U32_TO_BIG_ENDIAN(id),
+	};
+
+	return set_name_unique_id(head, builtin_object_ns, name_val,
+				  sizeof(name_val));
+}
+
+/*
+ * Namespace of the CKA_UNIQUE_ID of the objects stored without one, by a
+ * PKCS#11 TA before CKA_UNIQUE_ID, a random UUID:
+ * 3a3d671b-1ebb-454b-a205-bfbb79a2cd0b
+ */
+static const uint8_t stored_object_ns[16] = {
+	0x3a, 0x3d, 0x67, 0x1b, 0x1e, 0xbb, 0x45, 0x4b,
+	0xa2, 0x05, 0xbf, 0xbb, 0x79, 0xa2, 0xcd, 0x0b,
+};
+
+enum pkcs11_rc set_stored_unique_id(struct obj_attrs **head,
+				    const TEE_UUID *uuid)
+{
+	uint32_t name_val[4] = {
+		TEE_U32_TO_BIG_ENDIAN(uuid->timeLow),
+		TEE_U32_TO_BIG_ENDIAN(((uint32_t)uuid->timeMid << 16) |
+				      uuid->timeHiAndVersion),
+	};
+
+	TEE_MemMove(name_val + 2, uuid->clockSeqAndNode,
+		    sizeof(uuid->clockSeqAndNode));
+
+	return set_name_unique_id(head, stored_object_ns, name_val,
+				  sizeof(name_val));
 }
 
 /*
