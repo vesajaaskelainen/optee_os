@@ -662,19 +662,17 @@ out:
 	if (obj->attribs_hdl == TEE_HANDLE_NULL)
 		TEE_CloseObject(hdl);
 
-	/* Objects stored before CKA_UNIQUE_ID was supported get one now */
+	/*
+	 * Objects stored before CKA_UNIQUE_ID was supported get one derived
+	 * from their storage UUID, the same at each load, not stored: it is
+	 * stored with the attributes when they change
+	 */
 	if (!rc && get_attribute_ptr(obj->attributes, PKCS11_CKA_UNIQUE_ID,
 				     NULL, NULL) == PKCS11_RV_NOT_FOUND) {
-		/* set_unique_id() reallocates: attributes in the heap */
+		/* set_attribute() reallocates: attributes in the heap */
 		rc = attributes_to_heap(obj);
 		if (!rc)
-			rc = set_unique_id(&obj->attributes);
-		if (!rc)
-			rc = update_persistent_object_attributes(obj);
-		/*
-		 * An ID not stored would change at the next load: drop it
-		 * with the attributes, to try again then
-		 */
+			rc = set_stored_unique_id(&obj->attributes, obj->uuid);
 		if (rc)
 			release_persistent_object_attributes(obj);
 	}
