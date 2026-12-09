@@ -57,10 +57,22 @@ TEE_Result __utee_masked_panic(TEE_Result res)
 			return TEE_PANIC_BAD_PARAMETERS;
 		case TEE_ERROR_NOT_SUPPORTED:
 			return TEE_PANIC_INVALID_ALG;
+		case TEE_ERROR_OUT_OF_MEMORY:
+			return res;
 		default:
 			break;
 		}
 	}
+
+	TEE_Panic(res);
+	/* Not reached */
+	return res;
+}
+
+TEE_Result __utee_out_of_memory_or_panic(TEE_Result res)
+{
+	if (res == TEE_ERROR_OUT_OF_MEMORY && __utee_panics_masked)
+		return res;
 
 	TEE_Panic(res);
 	/* Not reached */

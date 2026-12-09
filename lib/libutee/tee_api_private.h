@@ -58,9 +58,17 @@ TEE_Result __utee_ps_result(TEE_Result res);
  * Error @res from the core in a TEE_Result function whose table gives
  * TEE_PANIC_* codes for Panics masked (GP v1.4 4.8.2): with Panics masked,
  * the conditions the core reports distinctly are returned as their
- * TEE_PANIC_* code (an illegal parameter, an unsupported algorithm); any
- * other error is a Panic, masked or not.
+ * TEE_PANIC_* code (an illegal parameter, an unsupported algorithm), and
+ * the core out of memory as TEE_ERROR_OUT_OF_MEMORY (see
+ * __utee_out_of_memory_or_panic()); any other error is a Panic, masked or
+ * not.
  */
 TEE_Result __utee_masked_panic(TEE_Result res);
+/*
+ * With panics masked, the core out of memory is returned, not a panic: it
+ * is no error of the TA, and a TA shared by clients may answer it. GP v1.4
+ * gives no panic code for it. Panics on any other @res.
+ */
+TEE_Result __utee_out_of_memory_or_panic(TEE_Result res);
 
 #endif /*TEE_API_PRIVATE*/
