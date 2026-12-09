@@ -1509,7 +1509,7 @@ static bool pqc_bytes_from_binary(uint8_t *dst, size_t len, const void *data,
 static void pqc_buf_clear(struct pqc_buf *b)
 {
 	if (b->data)
-		memzero_explicit(b->data, b->len);
+		memzero_explicit(b->data, b->cap);
 }
 
 static void pqc_buf_free(struct pqc_buf *b)
@@ -1518,6 +1518,7 @@ static void pqc_buf_free(struct pqc_buf *b)
 	free(b->data);
 	b->data = NULL;
 	b->len = 0;
+	b->cap = 0;
 }
 
 static TEE_Result pqc_buf_copy(struct pqc_buf *dst, const struct pqc_buf *src)
@@ -2485,6 +2486,78 @@ TEE_Result tee_obj_attr_to_binary(struct tee_obj *o, void *data,
 	return TEE_SUCCESS;
 }
 
+/* The SHA2 "s" parameter set of the key size, 8n */
+static uint32_t slhdsa_alloc_param_set(uint32_t key_size)
+{
+	switch (key_size) {
+	case 128:
+		return SLHDSA_SHA2_128S;
+	case 192:
+		return SLHDSA_SHA2_192S;
+	case 256:
+		return SLHDSA_SHA2_256S;
+	default:
+		return 0;
+	}
+}
+
+/* The parameter set of a post-quantum key, 0 for another key */
+static uint32_t pqc_param_set(const struct tee_obj *o)
+{
+	switch (o->info.objectType) {
+	case TEE_TYPE_MLDSA_KEYPAIR:
+		return ((struct mldsa_keypair *)o->attr)->param_set;
+	case TEE_TYPE_MLDSA_PUBLIC_KEY:
+		return ((struct mldsa_public_key *)o->attr)->param_set;
+	case TEE_TYPE_MLKEM_KEYPAIR:
+		return ((struct mlkem_keypair *)o->attr)->param_set;
+	case TEE_TYPE_MLKEM_PUBLIC_KEY:
+		return ((struct mlkem_public_key *)o->attr)->param_set;
+	case TEE_TYPE_SLHDSA_KEYPAIR:
+		return ((struct slhdsa_keypair *)o->attr)->param_set;
+	case TEE_TYPE_SLHDSA_PUBLIC_KEY:
+		return ((struct slhdsa_public_key *)o->attr)->param_set;
+	default:
+		return 0;
+	}
+}
+
+/*
+ * Make post-quantum key object @o one of @param_set, of any set up to the
+ * one it is allocated for. Other objects are left alone.
+ */
+static TEE_Result pqc_set_param_set(struct tee_obj *o, uint32_t param_set)
+{
+	switch (o->info.objectType) {
+	case TEE_TYPE_MLDSA_KEYPAIR:
+		return crypto_mldsa_keypair_set_param_set(o->attr, param_set);
+	case TEE_TYPE_MLDSA_PUBLIC_KEY:
+		return crypto_mldsa_public_key_set_param_set(o->attr,
+							     param_set);
+	case TEE_TYPE_MLKEM_KEYPAIR:
+		return crypto_mlkem_keypair_set_param_set(o->attr, param_set);
+	case TEE_TYPE_MLKEM_PUBLIC_KEY:
+		return crypto_mlkem_public_key_set_param_set(o->attr,
+							     param_set);
+	case TEE_TYPE_SLHDSA_KEYPAIR:
+		return crypto_slhdsa_keypair_set_param_set(o->attr, param_set);
+	case TEE_TYPE_SLHDSA_PUBLIC_KEY:
+		return crypto_slhdsa_public_key_set_param_set(o->attr,
+							      param_set);
+	default:
+		return TEE_SUCCESS;
+	}
+}
+
+/* The parameter set of post-quantum key object @o of its size */
+static uint32_t pqc_size_param_set(const struct tee_obj *o)
+{
+	if (o->info.objectType == TEE_TYPE_SLHDSA_KEYPAIR ||
+	    o->info.objectType == TEE_TYPE_SLHDSA_PUBLIC_KEY)
+		return slhdsa_alloc_param_set(o->info.objectSize);
+	return o->info.objectSize;
+}
+
 TEE_Result tee_obj_attr_from_binary(struct tee_obj *o, const void *data,
 				    size_t data_len)
 {
@@ -2499,6 +2572,15 @@ TEE_Result tee_obj_attr_from_binary(struct tee_obj *o, const void *data,
 	tp = tee_svc_find_type_props(o->info.objectType);
 	if (!tp)
 		return TEE_ERROR_BAD_STATE;
+
+	/*
+	 * A post-quantum key stored with a parameter set smaller than the
+	 * object's maximum: its size gives the set, and the stored values
+	 * have its sizes
+	 */
+	if (o->info.objectSize && pqc_param_set(o) &&
+	    pqc_set_param_set(o, pqc_size_param_set(o)))
+		return TEE_ERROR_CORRUPT_OBJECT;
 
 	for (n = 0; n < tp->num_type_attrs; n++) {
 		const struct tee_cryp_obj_type_attrs *ta = tp->type_attrs + n;
@@ -2528,6 +2610,19 @@ TEE_Result tee_obj_attr_copy_from(struct tee_obj *o, const struct tee_obj *src)
 	tp = tee_svc_find_type_props(o->info.objectType);
 	if (!tp)
 		return TEE_ERROR_BAD_STATE;
+
+	/*
+	 * A post-quantum key of a smaller parameter set than the object is
+	 * allocated for, as the key of an operation of a larger maximum
+	 * size: the object takes the set of the key first. The types are
+	 * checked below.
+	 */
+	if (pqc_param_set(src) && pqc_param_set(o) &&
+	    (o->info.objectType & 0xffff) == (src->info.objectType & 0xffff)) {
+		res = pqc_set_param_set(o, pqc_param_set(src));
+		if (res != TEE_SUCCESS)
+			return res;
+	}
 
 	if (o->info.objectType == src->info.objectType) {
 		have_attrs = src->have_attrs;
@@ -2643,21 +2738,6 @@ static TEE_Result check_key_size(const struct tee_cryp_obj_type_props *props,
 		return TEE_ERROR_NOT_SUPPORTED;
 
 	return TEE_SUCCESS;
-}
-
-/* The SHA2 "s" parameter set of the key size, 8n */
-static uint32_t slhdsa_alloc_param_set(uint32_t key_size)
-{
-	switch (key_size) {
-	case 128:
-		return SLHDSA_SHA2_128S;
-	case 192:
-		return SLHDSA_SHA2_192S;
-	case 256:
-		return SLHDSA_SHA2_256S;
-	default:
-		return 0;
-	}
 }
 
 TEE_Result tee_obj_set_type(struct tee_obj *o, uint32_t obj_type,
@@ -3314,6 +3394,86 @@ populate_mlkem_keypair(struct tee_obj *o,
 	return TEE_SUCCESS;
 }
 
+/*
+ * The parameter set a populate gives a post-quantum key, which may be
+ * smaller than the one the object is allocated for: the one whose sizes
+ * the buffer attributes have. A seed alone does not tell, and leaves the
+ * set of the object. 0 if the attributes disagree.
+ */
+static uint32_t pqc_populate_param_set(const struct tee_obj *o,
+				       const TEE_Attribute *attrs,
+				       uint32_t attr_count)
+{
+	static const uint32_t mldsa_sets[] = { 44, 65, 87 };
+	static const uint32_t mlkem_sets[] = { 512, 768, 1024 };
+	uint32_t ps = 0;
+	size_t len = 0;
+	size_t n = 0;
+	size_t i = 0;
+
+	for (n = 0; n < attr_count; n++) {
+		uint32_t id = attrs[n].attributeID;
+		uint32_t found = 0;
+
+		if (TEE_ATTR_IS_VALUE(id))
+			continue;
+		len = attrs[n].content.ref.length;
+
+		switch (o->info.objectType) {
+		case TEE_TYPE_MLDSA_KEYPAIR:
+		case TEE_TYPE_MLDSA_PUBLIC_KEY:
+			for (i = 0; i < ARRAY_SIZE(mldsa_sets); i++) {
+				uint32_t s = mldsa_sets[i];
+
+				if ((id == TEE_ATTR_MLDSA_PUBLIC_VALUE &&
+				     len == crypto_mldsa_pk_size(s)) ||
+				    ((id == TEE_ATTR_MLDSA_PRIVATE_VALUE ||
+				      id == TEE_ATTR_MLDSA_PRIVATE_KEY) &&
+				     len == crypto_mldsa_sk_size(s)))
+					found = s;
+			}
+			break;
+		case TEE_TYPE_MLKEM_KEYPAIR:
+		case TEE_TYPE_MLKEM_PUBLIC_KEY:
+			for (i = 0; i < ARRAY_SIZE(mlkem_sets); i++) {
+				uint32_t s = mlkem_sets[i];
+
+				if ((id == TEE_ATTR_MLKEM_PUBLIC_VALUE &&
+				     len == crypto_mlkem_ek_size(s)) ||
+				    (id == TEE_ATTR_MLKEM_PRIVATE_VALUE &&
+				     len == crypto_mlkem_dk_size(s)))
+					found = s;
+			}
+			break;
+		case TEE_TYPE_SLHDSA_KEYPAIR:
+		case TEE_TYPE_SLHDSA_PUBLIC_KEY:
+			/* 4n bytes of private key, n of seed and of root */
+			if (id == TEE_ATTR_SLHDSA_PRIVATE_KEY && !(len % 4))
+				len /= 4;
+			if (id == TEE_ATTR_SLHDSA_PRIVATE_KEY ||
+			    id == TEE_ATTR_SLHDSA_PUBLIC_SEED ||
+			    id == TEE_ATTR_SLHDSA_ROOT)
+				found = slhdsa_alloc_param_set(len * 8);
+			break;
+		default:
+			return 0;
+		}
+
+		if (!found)
+			continue;
+		if (ps && ps != found)
+			return 0;
+		ps = found;
+	}
+
+	if (ps)
+		return ps;
+	if (o->info.objectType == TEE_TYPE_SLHDSA_KEYPAIR ||
+	    o->info.objectType == TEE_TYPE_SLHDSA_PUBLIC_KEY)
+		return slhdsa_alloc_param_set(o->info.maxObjectSize);
+	return o->info.maxObjectSize;
+}
+
 static TEE_Result tee_svc_cryp_obj_populate_type(
 		struct tee_obj *o,
 		const struct tee_cryp_obj_type_props *type_props,
@@ -3327,6 +3487,14 @@ static TEE_Result tee_svc_cryp_obj_populate_type(
 	int idx = 0;
 	const struct attr_ops *ops = NULL;
 	void *attr = NULL;
+
+	/* A post-quantum key first takes the parameter set of the values */
+	if (pqc_param_set(o)) {
+		res = pqc_set_param_set(o, pqc_populate_param_set(o, attrs,
+								  attr_count));
+		if (res != TEE_SUCCESS)
+			return TEE_ERROR_BAD_PARAMETERS;
+	}
 
 	for (n = 0; n < attr_count; n++) {
 		idx = tee_svc_cryp_obj_find_type_attr_idx(
@@ -3797,8 +3965,8 @@ static TEE_Result tee_svc_obj_generate_key_mldsa(struct tee_obj *o,
 	struct mldsa_keypair *key = o->attr;
 	TEE_Result res = TEE_ERROR_GENERIC;
 
-	/* The buffers are sized for the parameter set of the object */
-	if (key_size != key->param_set)
+	/* Any parameter set up to the one of the object */
+	if (crypto_mldsa_keypair_set_param_set(key, key_size))
 		return TEE_ERROR_NOT_SUPPORTED;
 
 	res = crypto_acipher_gen_mldsa_key(key);
@@ -3829,8 +3997,12 @@ tee_svc_obj_generate_key_slhdsa(struct tee_obj *o,
 	size_t n = 0;
 	int idx = 0;
 
-	/* The buffers are sized for the key size of the object */
-	if (key_size != crypto_slhdsa_n(key->param_set) * 8)
+	/*
+	 * Any key size up to the one of the object, the SHA2 "s" set of it
+	 * unless the parameters choose another
+	 */
+	if (crypto_slhdsa_keypair_set_param_set(key,
+					slhdsa_alloc_param_set(key_size)))
 		return TEE_ERROR_NOT_SUPPORTED;
 
 	for (n = 0; n < param_count; n++) {
@@ -3863,8 +4035,8 @@ static TEE_Result tee_svc_obj_generate_key_mlkem(struct tee_obj *o,
 	struct mlkem_keypair *key = o->attr;
 	TEE_Result res = TEE_ERROR_GENERIC;
 
-	/* The buffers are sized for the parameter set of the object */
-	if (key_size != key->param_set)
+	/* Any parameter set up to the one of the object */
+	if (crypto_mlkem_keypair_set_param_set(key, key_size))
 		return TEE_ERROR_NOT_SUPPORTED;
 
 	res = crypto_acipher_gen_mlkem_key(key);

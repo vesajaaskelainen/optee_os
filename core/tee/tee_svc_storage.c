@@ -151,12 +151,13 @@ static TEE_Result tee_svc_storage_read_head(struct tee_obj *o)
 		}
 	}
 
+	/* The size of a post-quantum key tells its parameter set */
+	o->info.objectSize = head.objectSize;
 	res = tee_obj_attr_from_binary(o, attr, head.attr_size);
 	if (res != TEE_SUCCESS)
 		goto exit;
 
 	o->info.dataSize = size - sizeof(head) - head.attr_size;
-	o->info.objectSize = head.objectSize;
 	o->pobj->obj_info_usage = head.objectUsage;
 	o->info.objectType = head.objectType;
 	o->have_attrs = head.have_attrs;
