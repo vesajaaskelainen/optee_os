@@ -404,7 +404,7 @@ TEE_Result TEE_PopulateTransientObject(TEE_ObjectHandle object,
 	__utee_from_attr(ua, attrs, attrCount);
 	res = _utee_cryp_obj_populate((unsigned long)object, ua, attrCount);
 	if (res != TEE_SUCCESS && res != TEE_ERROR_BAD_PARAMETERS)
-		TEE_Panic(res);
+		return __utee_out_of_memory_or_panic(res);
 	return res;
 }
 
@@ -571,7 +571,7 @@ TEE_Result TEE_GenerateKey(TEE_ObjectHandle object, uint32_t keySize,
 					  ua, paramCount);
 
 	if (res != TEE_SUCCESS && res != TEE_ERROR_BAD_PARAMETERS)
-		TEE_Panic(res);
+		return __utee_out_of_memory_or_panic(res);
 
 	return res;
 }
