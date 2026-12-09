@@ -25,9 +25,16 @@
 #include <stdint.h>
 #include <tee_api_types.h>
 
+/*
+ * @len is the size for the parameter set of the key, @cap the size
+ * allocated, for the largest parameter set of the object: a key of a
+ * smaller set fits in the same object (GP: the size of an object is a
+ * maximum)
+ */
 struct pqc_buf {
 	uint8_t *data;
 	size_t len;
+	size_t cap;
 };
 
 /* ML-KEM, FIPS 203 */
@@ -55,6 +62,14 @@ size_t crypto_mlkem_ct_size(uint32_t param_set);
 
 TEE_Result crypto_acipher_alloc_mlkem_keypair(struct mlkem_keypair *key,
 					      uint32_t param_set);
+/*
+ * Make @key one of @param_set, a set not larger than the one it was
+ * allocated for: its values are cleared
+ */
+TEE_Result crypto_mlkem_keypair_set_param_set(struct mlkem_keypair *key,
+					      uint32_t param_set);
+TEE_Result crypto_mlkem_public_key_set_param_set(struct mlkem_public_key *key,
+						 uint32_t param_set);
 TEE_Result crypto_acipher_alloc_mlkem_public_key(struct mlkem_public_key *key,
 						 uint32_t param_set);
 void crypto_acipher_free_mlkem_keypair(struct mlkem_keypair *key);
@@ -150,6 +165,11 @@ size_t crypto_mldsa_sig_size(uint32_t param_set);
 
 TEE_Result crypto_acipher_alloc_mldsa_keypair(struct mldsa_keypair *key,
 					      uint32_t param_set);
+/* As crypto_mlkem_keypair_set_param_set() */
+TEE_Result crypto_mldsa_keypair_set_param_set(struct mldsa_keypair *key,
+					      uint32_t param_set);
+TEE_Result crypto_mldsa_public_key_set_param_set(struct mldsa_public_key *key,
+						 uint32_t param_set);
 TEE_Result crypto_acipher_alloc_mldsa_public_key(struct mldsa_public_key *key,
 						 uint32_t param_set);
 void crypto_acipher_free_mldsa_keypair(struct mldsa_keypair *key);
@@ -235,6 +255,12 @@ size_t crypto_slhdsa_n(uint32_t param_set);
 
 TEE_Result crypto_acipher_alloc_slhdsa_keypair(struct slhdsa_keypair *key,
 					       uint32_t param_set);
+/* As crypto_mlkem_keypair_set_param_set() */
+TEE_Result crypto_slhdsa_keypair_set_param_set(struct slhdsa_keypair *key,
+					       uint32_t param_set);
+TEE_Result
+crypto_slhdsa_public_key_set_param_set(struct slhdsa_public_key *key,
+				       uint32_t param_set);
 TEE_Result
 crypto_acipher_alloc_slhdsa_public_key(struct slhdsa_public_key *key,
 				       uint32_t param_set);

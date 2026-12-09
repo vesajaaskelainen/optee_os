@@ -130,17 +130,62 @@ static TEE_Result buf_alloc(struct pqc_buf *b, size_t len)
 	if (!b->data)
 		return TEE_ERROR_OUT_OF_MEMORY;
 	b->len = len;
+	b->cap = len;
 	return TEE_SUCCESS;
 }
 
 static void buf_free(struct pqc_buf *b)
 {
 	if (b->data) {
-		memzero_explicit(b->data, b->len);
+		memzero_explicit(b->data, b->cap);
 		free(b->data);
 	}
 	b->data = NULL;
 	b->len = 0;
+	b->cap = 0;
+}
+
+static TEE_Result buf_resize(struct pqc_buf *b, size_t len)
+{
+	if (!b->data || len > b->cap)
+		return TEE_ERROR_BAD_PARAMETERS;
+	memzero_explicit(b->data, b->cap);
+	b->len = len;
+	return TEE_SUCCESS;
+}
+
+TEE_Result crypto_mldsa_keypair_set_param_set(struct mldsa_keypair *key,
+					      uint32_t param_set)
+{
+	const struct mldsa_ops *ops = get_ops(param_set);
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	if (!ops)
+		return TEE_ERROR_NOT_SUPPORTED;
+	res = buf_resize(&key->sk, ops->sk_size);
+	if (!res)
+		res = buf_resize(&key->pk, ops->pk_size);
+	if (!res)
+		res = buf_resize(&key->seed, MLDSA_SEED_SIZE);
+	if (res)
+		return res;
+	key->has_seed = false;
+	key->param_set = param_set;
+	return TEE_SUCCESS;
+}
+
+TEE_Result crypto_mldsa_public_key_set_param_set(struct mldsa_public_key *key,
+						 uint32_t param_set)
+{
+	const struct mldsa_ops *ops = get_ops(param_set);
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	if (!ops)
+		return TEE_ERROR_NOT_SUPPORTED;
+	res = buf_resize(&key->pk, ops->pk_size);
+	if (!res)
+		key->param_set = param_set;
+	return res;
 }
 
 TEE_Result crypto_acipher_alloc_mldsa_keypair(struct mldsa_keypair *key,

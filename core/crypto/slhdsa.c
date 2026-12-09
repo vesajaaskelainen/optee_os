@@ -139,6 +139,7 @@ static TEE_Result alloc_buf(struct pqc_buf *b, size_t len)
 	if (!b->data)
 		return TEE_ERROR_OUT_OF_MEMORY;
 	b->len = len;
+	b->cap = len;
 
 	return TEE_SUCCESS;
 }
@@ -148,6 +149,45 @@ static void free_buf(struct pqc_buf *b)
 	free_wipe(b->data);
 	b->data = NULL;
 	b->len = 0;
+	b->cap = 0;
+}
+
+static TEE_Result resize_buf(struct pqc_buf *b, size_t len)
+{
+	if (!b->data || len > b->cap)
+		return TEE_ERROR_BAD_PARAMETERS;
+	memzero_explicit(b->data, b->cap);
+	b->len = len;
+	return TEE_SUCCESS;
+}
+
+TEE_Result crypto_slhdsa_keypair_set_param_set(struct slhdsa_keypair *key,
+					       uint32_t param_set)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	if (!get_params(param_set))
+		return TEE_ERROR_NOT_SUPPORTED;
+	res = resize_buf(&key->sk, crypto_slhdsa_sk_size(param_set));
+	if (!res)
+		res = resize_buf(&key->pk, crypto_slhdsa_pk_size(param_set));
+	if (!res)
+		key->param_set = param_set;
+	return res;
+}
+
+TEE_Result
+crypto_slhdsa_public_key_set_param_set(struct slhdsa_public_key *key,
+				       uint32_t param_set)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+
+	if (!get_params(param_set))
+		return TEE_ERROR_NOT_SUPPORTED;
+	res = resize_buf(&key->pk, crypto_slhdsa_pk_size(param_set));
+	if (!res)
+		key->param_set = param_set;
+	return res;
 }
 
 TEE_Result crypto_acipher_alloc_slhdsa_keypair(struct slhdsa_keypair *key,

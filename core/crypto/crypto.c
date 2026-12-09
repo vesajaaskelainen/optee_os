@@ -1057,6 +1057,20 @@ TEE_Result crypto_acipher_mlkem_decaps(struct mlkem_keypair *key __unused,
 {
 	return TEE_ERROR_NOT_IMPLEMENTED;
 }
+
+TEE_Result
+crypto_mlkem_keypair_set_param_set(struct mlkem_keypair *key __unused,
+				   uint32_t param_set __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_mlkem_public_key_set_param_set(struct mlkem_public_key *key __unused,
+				      uint32_t param_set __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
 #endif
 
 #if !defined(CFG_CRYPTO_ED448)
@@ -1185,6 +1199,20 @@ crypto_acipher_mldsa_verify(struct mldsa_public_key *key __unused,
 {
 	return TEE_ERROR_NOT_IMPLEMENTED;
 }
+
+TEE_Result
+crypto_mldsa_keypair_set_param_set(struct mldsa_keypair *key __unused,
+				   uint32_t param_set __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_mldsa_public_key_set_param_set(struct mldsa_public_key *key __unused,
+				      uint32_t param_set __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
 #endif
 
 #if !defined(CFG_CRYPTO_SLHDSA)
@@ -1258,6 +1286,20 @@ crypto_acipher_slhdsa_verify(struct slhdsa_public_key *key __unused,
 			     size_t msg_len __unused,
 			     const uint8_t *sig __unused,
 			     size_t sig_len __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_slhdsa_keypair_set_param_set(struct slhdsa_keypair *key __unused,
+				    uint32_t param_set __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result
+crypto_slhdsa_public_key_set_param_set(struct slhdsa_public_key *key __unused,
+				       uint32_t param_set __unused)
 {
 	return TEE_ERROR_NOT_IMPLEMENTED;
 }
