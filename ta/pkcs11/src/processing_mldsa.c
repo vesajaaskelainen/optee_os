@@ -276,6 +276,14 @@ static uint32_t mldsa_prehash_algo(uint32_t hash_mechanism)
 		return TEE_ALG_SHA384;
 	case PKCS11_CKM_SHA512:
 		return TEE_ALG_SHA512;
+	case PKCS11_CKM_SHA3_224:
+		return TEE_ALG_SHA3_224;
+	case PKCS11_CKM_SHA3_256:
+		return TEE_ALG_SHA3_256;
+	case PKCS11_CKM_SHA3_384:
+		return TEE_ALG_SHA3_384;
+	case PKCS11_CKM_SHA3_512:
+		return TEE_ALG_SHA3_512;
 	default:
 		return 0;
 	}
