@@ -266,6 +266,11 @@ $(call force,CFG_NXP_CAAM,n)
 CFG_IMX_MU ?= y
 CFG_IMX_ELE ?= y
 CFG_IMX_ELE_ECC_DRV ?= y
+# SLH-DSA signs in the core heap (see core/crypto.mk): 128 KiB next to
+# what this platform keeps there ran out on the largest signatures
+ifeq ($(CFG_CRYPTO_SLHDSA),y)
+CFG_CORE_HEAP_SIZE ?= 262144
+endif
 else ifneq (,$(filter $(PLATFORM_FLAVOR),$(mx95-flavorlist)))
 $(call force,CFG_MX95,y)
 $(call force,CFG_ARM64_core,y)
