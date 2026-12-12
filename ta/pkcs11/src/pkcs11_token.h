@@ -236,7 +236,7 @@ struct handle_db *get_object_handle_db(struct pkcs11_session *session);
 
 /* Access to persistent database */
 struct ck_token *init_persistent_db(unsigned int token_id);
-void update_persistent_db(struct ck_token *token);
+enum pkcs11_rc update_persistent_db(struct ck_token *token);
 void close_persistent_db(struct ck_token *token);
 
 /* Load and release persistent object attributes in memory */

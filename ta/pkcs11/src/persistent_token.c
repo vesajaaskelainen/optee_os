@@ -53,7 +53,7 @@ static TEE_Result open_db_file(struct ck_token *token,
 					out_hdl);
 }
 
-void update_persistent_db(struct ck_token *token)
+enum pkcs11_rc update_persistent_db(struct ck_token *token)
 {
 	TEE_Result res = TEE_ERROR_GENERIC;
 	TEE_ObjectHandle db_hdl = TEE_HANDLE_NULL;
@@ -61,16 +61,17 @@ void update_persistent_db(struct ck_token *token)
 	res = open_db_file(token, &db_hdl);
 	if (res) {
 		EMSG("Failed to open token persistent db: %#"PRIx32, res);
-		TEE_Panic(0);
+		return tee2pkcs_error(res);
 	}
 	res = TEE_WriteObjectData(db_hdl, token->db_main,
 				  sizeof(*token->db_main));
+	TEE_CloseObject(db_hdl);
 	if (res) {
 		EMSG("Failed to write to token persistent db: %#"PRIx32, res);
-		TEE_Panic(0);
+		return tee2pkcs_error(res);
 	}
 
-	TEE_CloseObject(db_hdl);
+	return PKCS11_CKR_OK;
 }
 
 static enum pkcs11_rc do_hash(uint32_t user, const uint8_t *pin,

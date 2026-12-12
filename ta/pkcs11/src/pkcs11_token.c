@@ -975,6 +975,7 @@ enum pkcs11_rc entry_ck_token_initialize(uint32_t ptypes, TEE_Param *params)
 	uint32_t pin_size = 0;
 	void *pin = NULL;
 	struct pkcs11_object *obj = NULL;
+	struct token_persistent_main stored = { };
 
 	if (ptypes != exp_pt)
 		return PKCS11_CKR_ARGUMENTS_BAD;
@@ -1015,6 +1016,9 @@ enum pkcs11_rc entry_ck_token_initialize(uint32_t ptypes, TEE_Param *params)
 			if (sess->token == token)
 				return PKCS11_CKR_SESSION_EXISTS;
 
+	/* The database as stored, to put back if the update is not stored */
+	stored = *token->db_main;
+
 	/* Verify authentication if token is already initialized */
 	if (token->db_main->flags & PKCS11_CKFT_TOKEN_INITIALIZED) {
 		unsigned int pin_count = 0;
@@ -1025,7 +1029,7 @@ enum pkcs11_rc entry_ck_token_initialize(uint32_t ptypes, TEE_Param *params)
 			/* Check TEE Identity based authentication if enabled */
 			rc = verify_identity_auth(token, PKCS11_CKU_SO);
 			if (rc)
-				return rc;
+				goto restore;
 
 			goto inited;
 		}
@@ -1038,7 +1042,7 @@ enum pkcs11_rc entry_ck_token_initialize(uint32_t ptypes, TEE_Param *params)
 			goto inited;
 
 		if (rc != PKCS11_CKR_PIN_INCORRECT)
-			return rc;
+			goto restore;
 
 		token->db_main->flags |= PKCS11_CKFT_SO_PIN_COUNT_LOW;
 		token->db_main->so_pin_count++;
@@ -1049,16 +1053,21 @@ enum pkcs11_rc entry_ck_token_initialize(uint32_t ptypes, TEE_Param *params)
 		if (pin_count == PKCS11_TOKEN_SO_PIN_COUNT_MAX)
 			token->db_main->flags |= PKCS11_CKFT_SO_PIN_LOCKED;
 
-		update_persistent_db(token);
-
-		return PKCS11_CKR_PIN_INCORRECT;
+		/*
+		 * The PIN was checked: the attempt stays counted in memory
+		 * even if it cannot be stored
+		 */
+		rc = update_persistent_db(token);
+		if (!rc)
+			rc = PKCS11_CKR_PIN_INCORRECT;
+		goto out;
 	}
 
 	/* Initialize SO's authentication */
 	if (IS_ENABLED(CFG_PKCS11_TA_AUTH_TEE_IDENTITY) && !pin) {
 		rc = setup_so_identity_auth_from_client(token);
 		if (rc)
-			return rc;
+			goto restore;
 	} else {
 		/*
 		 * The spec doesn't permit returning
@@ -1066,14 +1075,16 @@ enum pkcs11_rc entry_ck_token_initialize(uint32_t ptypes, TEE_Param *params)
 		 * error code.
 		 */
 		if (pin_size < PKCS11_TOKEN_PIN_SIZE_MIN ||
-		    pin_size > PKCS11_TOKEN_PIN_SIZE_MAX)
-			return PKCS11_CKR_ARGUMENTS_BAD;
+		    pin_size > PKCS11_TOKEN_PIN_SIZE_MAX) {
+			rc = PKCS11_CKR_ARGUMENTS_BAD;
+			goto restore;
+		}
 
 		rc = hash_pin(PKCS11_CKU_SO, pin, pin_size,
 			      &token->db_main->so_pin_salt,
 			      token->db_main->so_pin_hash);
 		if (rc)
-			return rc;
+			goto restore;
 	}
 
 inited:
@@ -1094,7 +1105,9 @@ inited:
 				   PKCS11_CKFT_USER_PIN_LOCKED |
 				   PKCS11_CKFT_USER_PIN_TO_BE_CHANGED);
 
-	update_persistent_db(token);
+	rc = update_persistent_db(token);
+	if (rc)
+		goto restore;
 
 	/* Remove all persistent objects: try twice otherwise panic! */
 	if (unregister_all_persistent_objects(token) &&
@@ -1107,13 +1120,19 @@ inited:
 	}
 
 	IMSG("PKCS11 token %"PRIu32": initialized", token_id);
+	rc = PKCS11_CKR_OK;
+	goto out;
+restore:
+	*token->db_main = stored;
+out:
+	TEE_MemFill(&stored, 0, sizeof(stored));
 
-	return PKCS11_CKR_OK;
+	return rc;
 }
 
-static enum pkcs11_rc set_pin(struct pkcs11_session *session,
-			      uint8_t *new_pin, size_t new_pin_size,
-			      enum pkcs11_user_type user_type)
+static enum pkcs11_rc update_pin(struct pkcs11_session *session,
+				 uint8_t *new_pin, size_t new_pin_size,
+				 enum pkcs11_user_type user_type)
 {
 	struct ck_token *token = session->token;
 	enum pkcs11_rc rc = PKCS11_CKR_OK;
@@ -1221,9 +1240,36 @@ update_db:
 	token->db_main->flags &= ~flags_clear;
 	token->db_main->flags |= flags_set;
 
-	update_persistent_db(token);
+	return update_persistent_db(token);
+}
 
-	return PKCS11_CKR_OK;
+/*
+ * set_pin() - set the PIN of a user of the token
+ * @session:		Session of the token
+ * @new_pin:		New PIN
+ * @new_pin_size:	Size of @new_pin
+ * @user_type:		User whose PIN to set
+ *
+ * The token database is changed in memory and then stored: put it back as
+ * it was when the change fails or cannot be stored.
+ *
+ * Return: PKCS11_CKR_OK or an error
+ */
+static enum pkcs11_rc set_pin(struct pkcs11_session *session,
+			      uint8_t *new_pin, size_t new_pin_size,
+			      enum pkcs11_user_type user_type)
+{
+	struct token_persistent_main *db = session->token->db_main;
+	struct token_persistent_main stored = *db;
+	enum pkcs11_rc rc = PKCS11_CKR_OK;
+
+	rc = update_pin(session, new_pin, new_pin_size, user_type);
+	if (rc)
+		*db = stored;
+
+	TEE_MemFill(&stored, 0, sizeof(stored));
+
+	return rc;
 }
 
 enum pkcs11_rc entry_ck_init_pin(struct pkcs11_client *client,
@@ -1275,6 +1321,8 @@ static enum pkcs11_rc check_so_pin(struct pkcs11_session *session,
 {
 	struct ck_token *token = session->token;
 	struct token_persistent_main *db = token->db_main;
+	struct token_persistent_main stored = { };
+	enum pkcs11_rc store_rc = PKCS11_CKR_OK;
 	enum pkcs11_rc rc = PKCS11_CKR_OK;
 
 	assert(db->flags & PKCS11_CKFT_TOKEN_INITIALIZED);
@@ -1290,6 +1338,7 @@ static enum pkcs11_rc check_so_pin(struct pkcs11_session *session,
 	 * Preset the counter and flags conservatively in the database so that
 	 * the tentative is saved whatever happens next.
 	 */
+	stored = *db;
 	db->flags |= PKCS11_CKFT_SO_PIN_COUNT_LOW;
 	db->so_pin_count++;
 
@@ -1298,16 +1347,21 @@ static enum pkcs11_rc check_so_pin(struct pkcs11_session *session,
 	else if (db->so_pin_count == PKCS11_TOKEN_SO_PIN_COUNT_MAX)
 		db->flags |= PKCS11_CKFT_SO_PIN_LOCKED;
 
-	update_persistent_db(token);
+	/* No PIN check without the attempt stored */
+	rc = update_persistent_db(token);
+	if (rc) {
+		*db = stored;
+		goto out;
+	}
+	stored = *db;
 
 	rc = verify_pin(PKCS11_CKU_SO, pin, pin_size,
 			db->so_pin_salt,
 			db->so_pin_hash);
 	if (rc == PKCS11_CKR_PIN_INCORRECT) {
 		if (db->flags & PKCS11_CKFT_SO_PIN_LOCKED)
-			return PKCS11_CKR_PIN_LOCKED;
-
-		return PKCS11_CKR_PIN_INCORRECT;
+			rc = PKCS11_CKR_PIN_LOCKED;
+		goto out;
 	}
 
 	if (rc)
@@ -1322,7 +1376,15 @@ static enum pkcs11_rc check_so_pin(struct pkcs11_session *session,
 			db->flags &= ~PKCS11_CKFT_SO_PIN_COUNT_LOW;
 	}
 
-	update_persistent_db(token);
+	/* Not stored, the attempt stays counted */
+	store_rc = update_persistent_db(token);
+	if (store_rc) {
+		*db = stored;
+		if (!rc)
+			rc = store_rc;
+	}
+out:
+	TEE_MemFill(&stored, 0, sizeof(stored));
 
 	return rc;
 }
@@ -1332,6 +1394,8 @@ static enum pkcs11_rc check_user_pin(struct pkcs11_session *session,
 {
 	struct ck_token *token = session->token;
 	struct token_persistent_main *db = token->db_main;
+	struct token_persistent_main stored = { };
+	enum pkcs11_rc store_rc = PKCS11_CKR_OK;
 	enum pkcs11_rc rc = PKCS11_CKR_OK;
 
 	if (!(db->flags & PKCS11_CKFT_USER_PIN_INITIALIZED))
@@ -1350,6 +1414,7 @@ static enum pkcs11_rc check_user_pin(struct pkcs11_session *session,
 	 * Preset the counter and flags conservatively in the database so that
 	 * the tentative is saved whatever happens next.
 	 */
+	stored = *db;
 	db->flags |= PKCS11_CKFT_USER_PIN_COUNT_LOW;
 	db->user_pin_count++;
 
@@ -1358,16 +1423,21 @@ static enum pkcs11_rc check_user_pin(struct pkcs11_session *session,
 	else if (db->user_pin_count == PKCS11_TOKEN_USER_PIN_COUNT_MAX)
 		db->flags |= PKCS11_CKFT_USER_PIN_LOCKED;
 
-	update_persistent_db(token);
+	/* No PIN check without the attempt stored */
+	rc = update_persistent_db(token);
+	if (rc) {
+		*db = stored;
+		goto out;
+	}
+	stored = *db;
 
 	rc = verify_pin(PKCS11_CKU_USER, pin, pin_size,
 			db->user_pin_salt,
 			db->user_pin_hash);
 	if (rc == PKCS11_CKR_PIN_INCORRECT) {
 		if (db->flags & PKCS11_CKFT_USER_PIN_LOCKED)
-			return PKCS11_CKR_PIN_LOCKED;
-
-		return PKCS11_CKR_PIN_INCORRECT;
+			rc = PKCS11_CKR_PIN_LOCKED;
+		goto out;
 	}
 
 	if (rc)
@@ -1382,7 +1452,15 @@ static enum pkcs11_rc check_user_pin(struct pkcs11_session *session,
 			db->flags &= ~PKCS11_CKFT_USER_PIN_COUNT_LOW;
 	}
 
-	update_persistent_db(token);
+	/* Not stored, the attempt stays counted */
+	store_rc = update_persistent_db(token);
+	if (store_rc) {
+		*db = stored;
+		if (!rc)
+			rc = store_rc;
+	}
+out:
+	TEE_MemFill(&stored, 0, sizeof(stored));
 
 	return rc;
 }
