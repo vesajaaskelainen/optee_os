@@ -928,6 +928,10 @@ create_pub_key_generated_attributes(struct obj_attrs **out,
 		if (function == PKCS11_FUNCTION_IMPORT)
 			rc = check_montgomery_key_attrs(out);
 		break;
+	case PKCS11_CKK_EC_EDWARDS:
+		if (function == PKCS11_FUNCTION_IMPORT)
+			rc = check_edwards_key_attrs(*out);
+		break;
 	default:
 		/* no-op */
 		break;
@@ -1208,6 +1212,10 @@ create_priv_key_hidden_attributes(struct obj_attrs **out,
 	case PKCS11_CKK_EC_MONTGOMERY:
 		if (function == PKCS11_FUNCTION_IMPORT)
 			rc = check_montgomery_key_attrs(out);
+		break;
+	case PKCS11_CKK_EC_EDWARDS:
+		if (function == PKCS11_FUNCTION_IMPORT)
+			rc = check_edwards_key_attrs(*out);
 		break;
 	default:
 		/* no-op */
