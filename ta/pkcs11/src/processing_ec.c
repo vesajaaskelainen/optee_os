@@ -590,6 +590,7 @@ struct edwards_tee_ids {
 	uint32_t attr_priv;
 	uint32_t attr_pub;
 	uint32_t algo;
+	uint32_t key_size;
 };
 
 static const struct edwards_tee_ids ed25519_tee_ids = {
@@ -598,6 +599,7 @@ static const struct edwards_tee_ids ed25519_tee_ids = {
 	.attr_priv = TEE_ATTR_ED25519_PRIVATE_VALUE,
 	.attr_pub = TEE_ATTR_ED25519_PUBLIC_VALUE,
 	.algo = TEE_ALG_ED25519,
+	.key_size = 32,
 };
 
 static const struct edwards_tee_ids ed448_tee_ids = {
@@ -606,6 +608,7 @@ static const struct edwards_tee_ids ed448_tee_ids = {
 	.attr_priv = TEE_ATTR_ED448_PRIVATE_VALUE,
 	.attr_pub = TEE_ATTR_ED448_PUBLIC_VALUE,
 	.algo = TEE_ALG_ED448,
+	.key_size = 57,
 };
 
 /* The curve of an Edwards key, NULL if the TEE does not support it */
@@ -664,6 +667,38 @@ edwards_object_tee_ids(struct obj_attrs *head, bool *rfc8410)
 		return &ed448_tee_ids;
 
 	return NULL;
+}
+
+/* An attribute of an Edwards key, if present, has the size of the curve */
+static bool edwards_attr_size_ok(struct obj_attrs *head, uint32_t attribute,
+				 const struct edwards_tee_ids *ids)
+{
+	uint32_t a_size = 0;
+
+	if (get_attribute_ptr(head, attribute, NULL, &a_size))
+		return true;
+
+	return a_size == ids->key_size;
+}
+
+enum pkcs11_rc check_edwards_key_attrs(struct obj_attrs *head)
+{
+	const struct edwards_tee_ids *ids = NULL;
+
+	assert(get_key_type(head) == PKCS11_CKK_EC_EDWARDS);
+
+	ids = edwards_object_tee_ids(head, NULL);
+	if (!ids)
+		return PKCS11_CKR_CURVE_NOT_SUPPORTED;
+
+	if (!edwards_attr_size_ok(head, PKCS11_CKA_EC_POINT, ids))
+		return PKCS11_CKR_ATTRIBUTE_VALUE_INVALID;
+
+	if (get_class(head) == PKCS11_CKO_PRIVATE_KEY &&
+	    !edwards_attr_size_ok(head, PKCS11_CKA_VALUE, ids))
+		return PKCS11_CKR_ATTRIBUTE_VALUE_INVALID;
+
+	return PKCS11_CKR_OK;
 }
 
 enum pkcs11_rc eddsa_tee_type(struct pkcs11_object *obj, uint32_t *tee_type)
@@ -1077,6 +1112,10 @@ enum pkcs11_rc load_tee_eddsa_key_attrs(TEE_Attribute **tee_attrs,
 	ids = edwards_object_tee_ids(obj->attributes, NULL);
 	if (!ids)
 		return PKCS11_CKR_CURVE_NOT_SUPPORTED;
+
+	/* A key stored before its sizes were checked at import */
+	if (check_edwards_key_attrs(obj->attributes))
+		return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
 
 	switch (get_class(obj->attributes)) {
 	case PKCS11_CKO_PUBLIC_KEY:

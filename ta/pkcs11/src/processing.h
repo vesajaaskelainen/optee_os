@@ -332,6 +332,15 @@ enum pkcs11_rc generate_ec_keys(struct pkcs11_attribute_head *proc_params,
 				struct obj_attrs **priv_head);
 
 /*
+ * check_edwards_key_attrs() - Check the sizes of an Edwards key's values
+ * @head: the CKK_EC_EDWARDS key
+ *
+ * CKA_VALUE and CKA_EC_POINT, when present, have the size of the curve:
+ * 32 bytes for Ed25519, 57 for Ed448.
+ */
+enum pkcs11_rc check_edwards_key_attrs(struct obj_attrs *head);
+
+/*
  * eddsa_tee_type() - TEE key type of an Edwards key
  * @obj: the CKK_EC_EDWARDS key
  * @tee_type: output TEE_TYPE_ED25519_* or TEE_TYPE_ED448_*
