@@ -617,6 +617,7 @@ enum pkcs11_rc tee_init_ccm_operation(struct pkcs11_session *session,
 				      void *proc_params, size_t params_size)
 {
 	struct ae_aes_context *params = NULL;
+	TEE_Result res = TEE_ERROR_GENERIC;
 	enum pkcs11_rc rc = PKCS11_CKR_OK;
 	struct serialargs args = { };
 	uint32_t data_len = 0;
@@ -678,12 +679,18 @@ enum pkcs11_rc tee_init_ccm_operation(struct pkcs11_session *session,
 		return rc;
 	}
 
+	res = TEE_AEInit(session->processing->tee_op_handle, nonce,
+			 nonce_len, mac_len * 8, aad_len, data_len);
+	if (res) {
+		DMSG("TEE_AEInit() failed: %#"PRIx32, res);
+		release_ae_aes_context(params);
+		TEE_Free(params);
+		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
+	}
+
 	/* Session processing owns the active processing params */
 	assert(!session->processing->extra_ctx);
 	session->processing->extra_ctx = params;
-
-	TEE_AEInit(session->processing->tee_op_handle, nonce, nonce_len,
-		   mac_len * 8, aad_len, data_len);
 
 	if (aad_len)
 		TEE_AEUpdateAAD(session->processing->tee_op_handle, aad,
@@ -772,6 +779,7 @@ tee_init_chacha20_poly1305_operation(struct pkcs11_session *session,
 				     void *proc_params, size_t params_size)
 {
 	struct ae_aes_context *params = NULL;
+	TEE_Result res = TEE_ERROR_GENERIC;
 	enum pkcs11_rc rc = PKCS11_CKR_OK;
 	struct serialargs args = { };
 	uint32_t nonce_len = 0;
@@ -814,12 +822,18 @@ tee_init_chacha20_poly1305_operation(struct pkcs11_session *session,
 		return rc;
 	}
 
+	res = TEE_AEInit(session->processing->tee_op_handle, nonce,
+			 nonce_len, 128, 0, 0);
+	if (res) {
+		DMSG("TEE_AEInit() failed: %#"PRIx32, res);
+		release_ae_aes_context(params);
+		TEE_Free(params);
+		return PKCS11_CKR_MECHANISM_PARAM_INVALID;
+	}
+
 	/* Session processing owns the active processing params */
 	assert(!session->processing->extra_ctx);
 	session->processing->extra_ctx = params;
-
-	TEE_AEInit(session->processing->tee_op_handle, nonce, nonce_len, 128,
-		   0, 0);
 
 	if (aad_len)
 		TEE_AEUpdateAAD(session->processing->tee_op_handle, aad,
